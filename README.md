@@ -1,17 +1,25 @@
 # BTSwitch
 
+[下载 macOS 版](https://github.com/Rzmile/BTSwitch/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
+
+A macOS menu bar companion for BT Remote. Press **Control + Option** to switch your Mac keyboard and pointer between macOS and Windows over Bluetooth.
+
 用 Mac 的键盘、鼠标和触控板控制 Windows。短按 **⌃ Control + ⌥ Option**，松开两键后切换，再按一次返回 Mac。两台电脑可以各自连接 Wi-Fi，无需开热点。
+
+这是独立的非官方辅助工具，通过 macOS 辅助功能操作 [BT Remote](https://github.com/jqssun/darwin-bt-remote) 的 Direct Input 开关。BT Remote 负责蓝牙传输，需单独安装。BTSwitch 不修改它的程序文件。
 
 | 组件 | 用途 |
 | --- | --- |
-| BTSwitch 1.9.0 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
+| BTSwitch 1.9.1 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
 | 键鼠开关 1.1 | 一键启动或完全退出两个程序 |
 | [BT Remote（App Store）](https://apps.apple.com/app/id6778921831) | 另行安装。通过蓝牙 HID 向目标设备发送输入，Windows 端无需安装软件 |
 
-## 新 Mac 第一次使用
+## 第一次使用
+
+> 两款辅助应用使用本地签名，未经过 Apple 公证。请从本仓库下载。也可以[从源码构建](#从源码重建)。应用会使用权限操作其他程序和处理鼠标输入，授权前请核实来源。
 
 1. **安装依赖**。下载商店版 BT Remote，确认应用在 `/Applications/BTRemote.app`。这份代码配合 0.0.4 的英文界面开发。若界面名称或布局变化，先确认 Setup 和 Direct Input 仍可用。
-2. **安装工具**。登录 GitHub，打开本私有仓库的 Releases，下载 `BTSwitch-1.9.0-macOS.zip` 并解压。把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
+2. **安装工具**。打开 [Releases](https://github.com/Rzmile/BTSwitch/releases/latest)，在 Assets 下载 `BTSwitch-1.9.1-macOS.zip` 并解压。把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
 3. **配对**。先打开 BT Remote，允许蓝牙及所需的辅助功能，在 Setup 选 Low Energy，按需点 Start Advertising。在 Windows 的「设置 → 蓝牙和设备 → 添加设备 → 蓝牙」中选择这台 Mac 对应的设备。如有配对码，请核对一致再确认。
 4. **确认接收端**。在 BT Remote 的 Setup 中通过设备信息按钮把已核实的目标别名改成 **`Windows`**（区分大小写），仅勾选它。保持 Direct Input 关闭，停留在 Setup。不要根据列表顺序猜测 [Unknown] 的身份。
 5. **首次授权**。打开 BTSwitch，在 macOS「隐私与安全性」按提示授权操作 BT Remote。要使用鼠标合并，点菜单栏「检查鼠标合并权限」。部分系统将相关选项列在「系统与 App 保护覆盖」。权限可能允许控制整台 Mac 和访问其他应用数据，只给已核实的程序授权。若不授权鼠标合并，将保留原速。
@@ -48,6 +56,10 @@ bash 安装.command     # 运行测试、编译并安装，不覆盖已有应用
 
 只想检查源码时运行 `bash build.sh`，输出位置记录在 `build/last-success`。运行 `bash scripts/package.sh` 生成通用压缩包及 SHA-256 校验文件。测试需要已登录的 Mac 图形会话，覆盖切换条件、鼠标事件、档位记忆、开关启停与失败回滚。测试不连接真实 Windows，配对和实际延迟需在目标设备上确认。
 
+## 反馈和贡献
+
+[提建议或报错](https://github.com/Rzmile/BTSwitch/issues/new/choose)可以直接写中文。想自己修改时，请先 Fork，再向 `main` 提交 Pull Request，由维护者审阅合并。详见[贡献指南](CONTRIBUTING.md)。反馈问题时请附 macOS、Windows、BT Remote 与 BTSwitch 版本，以及复现步骤、菜单栏状态和预期表现。请勿上传配对码、设备标识、私人窗口截图或输入内容。修改后请执行 `bash build.sh`，并说明是否实测了双向切换。
+
 ## 维护提示
 
 - [BTSwitch.m](src/BTSwitch.m) 负责读辅助功能树、校验接收端、切换焦点和处理退出。上游更新后可先检查这里的控件标签。
@@ -55,3 +67,7 @@ bash 安装.command     # 运行测试、编译并安装，不覆盖已有应用
 - [Motion.h](src/Motion.h) 计算目标间隔和位移。[WinMotion.h](src/WinMotion.h) 在转发期间安装事件监听，结束时撤销。按钮与滚轮不降频。
 - [Switch.m](control/Switch.m) 负责进程启停。命令行可用 `./键鼠开关.command status` 查看状态，或传入 `on`、`off`。
 - [使用说明](src/使用说明.txt) 包含切换细节。两款自制工具不联网、不记录输入内容。第三方 [BT Remote](https://github.com/jqssun/darwin-bt-remote) 独立安装，本项目未分发其代码或二进制。
+
+## 开源许可
+
+BTSwitch 和键鼠开关采用 [MIT 许可证](LICENSE)。欢迎复用和修改，请保留版权及许可声明。独立安装的 [BT Remote](https://github.com/jqssun/darwin-bt-remote) 由其上游项目单独授权，本仓库的 MIT 许可不覆盖该应用。
