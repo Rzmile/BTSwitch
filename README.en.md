@@ -4,13 +4,13 @@
 
 Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and release **Control + Option** to switch to Windows. Repeat to return to the Mac. Each computer can stay on its own Wi-Fi network.
 
-BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. Version 1.11.0 adds optional Bluetooth clipboard synchronization.
+BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. Version 1.11.0 adds image support to the optional Bluetooth clipboard.
 
-[Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-SHA256.txt)
+[Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-SHA256.txt)
 
-The downloads are Beta 1. The main branch also handles pending images during reconnection and reduces temporary memory for large images.
+This release fixes skipped screenshots during Bluetooth reconnection and reduces memory allocations when encoding large images.
 
-Beta 1 requires Mac build 25 and the portable Windows 1.11.0 receiver for pictures. Existing pairings still work. The Windows executable is unsigned.
+Update both devices, including beta installations, to Mac build 26 and the portable Windows 1.11.0 receiver. Existing pairings still work. The Windows executable is unsigned.
 
 ## First run
 

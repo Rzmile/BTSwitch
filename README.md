@@ -1,10 +1,10 @@
 # BTSwitch
 
-**BTSwitch 1.11.0 Beta 1** 支持[蓝牙剪贴板](#可选的蓝牙剪贴板)。两端都升级后，切换键鼠会自动同步新复制的文字或单张图片。已有配对可以沿用。
+**BTSwitch 1.11.0** 支持[蓝牙剪贴板](#可选的蓝牙剪贴板)。两端都升级后，切换键鼠会自动同步新复制的文字或单张图片。已有配对可以沿用。
 
-[下载 macOS 通用版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-macOS.zip) · [下载 Windows x64 免安装版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 校验值](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-SHA256.txt)
+[下载 macOS 通用版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-macOS.zip) · [下载 Windows x64 免安装版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 校验值](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0/BTSwitch-1.11.0-SHA256.txt)
 
-当前下载为 Beta 1。主分支源码另含重连期间的图片同步修复和大图内存优化。
+本次更新修复了蓝牙重连时可能跳过截图的问题，并减少了大图编码时的内存分配。已用测试版的用户请更新两端，保留原配对即可。Mac 正式版为构建 26。
 
 [历史版本](https://github.com/Rzmile/BTSwitch/releases) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
@@ -55,7 +55,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 文字和图片通过经典蓝牙和双向认证的 TLS 1.3 传输，无需校园网互通、热点或云服务器。Mac 把配对配置放在钥匙串中，Windows 使用当前用户的 DPAPI。应用不记录文字历史、不向网盘写入剪贴板内容。1.11.0 两端复用同一条加密连接，Mac 保持一个文字助手，暂停或退出时断开。首次自动配对在系统已认证并加密的蓝牙通道上经确认生成全新凭据，已保存的密钥不会下发。Windows 窗口等待蓝牙连接，不做剪贴板轮询，日常同步只刷新一行状态。其他剪贴板软件仍可能读取系统中的文字。
 
-一组配对电脑用 169 KB 合成图实测，单向传输约需 5～6 秒。测速只验证数据往返，不包含图片编码和粘贴。不同蓝牙适配器的表现可能不同。参见[实机记录与仿真测试](docs/text-clipboard.md)。
+在一组配对电脑上用测试版传输 169 KB 合成图，单向传输约需 5～6 秒。测速只验证数据往返，不包含图片编码和粘贴。不同蓝牙适配器的表现可能不同。参见[实机记录与仿真测试](docs/text-clipboard.md)。
 
 ## 日常操作
 

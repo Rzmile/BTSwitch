@@ -428,7 +428,7 @@ func run() error {
 	if !advertise(fd) {
 		fmt.Println("系统未发布蓝牙服务。已配对的 Mac 仍可直接连接。")
 	}
-	fmt.Printf("BTSwitch 1.11.0 beta  |  正在等待 Mac · 蓝牙通道 %d\n", port)
+	fmt.Printf("BTSwitch 1.11.0  |  正在等待 Mac · 蓝牙通道 %d\n", port)
 	var keyLock sync.Mutex
 	show := func() {
 		keyLock.Lock()
