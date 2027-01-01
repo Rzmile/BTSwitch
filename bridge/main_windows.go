@@ -27,6 +27,25 @@ var (
 	crypt  = syscall.NewLazyDLL("crypt32.dll")
 )
 
+var (
+	closeSocket    = ws.NewProc("closesocket")
+	sendBytes      = ws.NewProc("send")
+	recvBytes      = ws.NewProc("recv")
+	acceptSocket   = ws.NewProc("accept")
+	setOption      = ws.NewProc("setsockopt")
+	clipAvailable  = user.NewProc("IsClipboardFormatAvailable")
+	registerFormat = user.NewProc("RegisterClipboardFormatW")
+	clipSequence   = user.NewProc("GetClipboardSequenceNumber")
+	clipData       = user.NewProc("GetClipboardData")
+	openClip       = user.NewProc("OpenClipboard")
+	setClip        = user.NewProc("SetClipboardData")
+	lockGlobal     = kernel.NewProc("GlobalLock")
+	unlockGlobal   = kernel.NewProc("GlobalUnlock")
+	freeGlobal     = kernel.NewProc("GlobalFree")
+	allocGlobal    = kernel.NewProc("GlobalAlloc")
+	moveBytes      = kernel.NewProc("RtlMoveMemory")
+)
+
 func utf(s string) *uint16 { v, _ := syscall.UTF16PtrFromString(s); return v }
 
 type serial struct {
@@ -44,14 +63,14 @@ func (s *serial) SetDeadline(time.Time) error      { return errors.ErrUnsupporte
 func (s *serial) SetReadDeadline(time.Time) error  { return errors.ErrUnsupported }
 func (s *serial) SetWriteDeadline(time.Time) error { return errors.ErrUnsupported }
 func (s *serial) Close() error {
-	s.once.Do(func() { ws.NewProc("closesocket").Call(s.fd) })
+	s.once.Do(func() { closeSocket.Call(s.fd) })
 	return nil
 }
 func (s *serial) Read(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
 	}
-	n, _, _ := ws.NewProc("recv").Call(s.fd, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), 0)
+	n, _, _ := recvBytes.Call(s.fd, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), 0)
 	runtime.KeepAlive(p)
 	if int32(n) <= 0 {
 		return 0, io.EOF
@@ -61,7 +80,7 @@ func (s *serial) Read(p []byte) (int, error) {
 func (s *serial) Write(p []byte) (int, error) {
 	total := 0
 	for len(p) > 0 {
-		n, _, _ := ws.NewProc("send").Call(s.fd, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), 0)
+		n, _, _ := sendBytes.Call(s.fd, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)), 0)
 		runtime.KeepAlive(p)
 		if int32(n) <= 0 {
 			return total, io.ErrClosedPipe
@@ -72,7 +91,7 @@ func (s *serial) Write(p []byte) (int, error) {
 	return total, nil
 }
 func socketOption(fd, level, opt uintptr, value int32) bool {
-	n, _, _ := ws.NewProc("setsockopt").Call(fd, level, opt, uintptr(unsafe.Pointer(&value)), 4)
+	n, _, _ := setOption.Call(fd, level, opt, uintptr(unsafe.Pointer(&value)), 4)
 	return n == 0
 }
 func listen() (uintptr, int, error) {
@@ -80,11 +99,22 @@ func listen() (uintptr, int, error) {
 	if err := syscall.WSAStartup(0x202, &data); err != nil {
 		return 0, 0, err
 	}
+	success := false
+	defer func() {
+		if !success {
+			syscall.WSACleanup()
+		}
+	}()
 	// AF_BTH, SOCK_STREAM, BTHPROTO_RFCOMM. SOCKADDR_BTH is packed to 1 byte.
 	fd, _, _ := ws.NewProc("socket").Call(32, 1, 3)
 	if fd == ^uintptr(0) {
 		return 0, 0, errors.New("无法启动经典蓝牙，请检查蓝牙适配器")
 	}
+	defer func() {
+		if !success {
+			closeSocket.Call(fd)
+		}
+	}()
 	if !socketOption(fd, 3, 0x80000001, 1) || !socketOption(fd, 3, 2, 1) {
 		return 0, 0, errors.New("系统不支持已认证的蓝牙加密连接")
 	}
@@ -98,6 +128,7 @@ func listen() (uintptr, int, error) {
 		}
 		code, _, _ = ws.NewProc("listen").Call(fd, 2)
 		if code == 0 {
+			success = true
 			return fd, port, nil
 		}
 		break
@@ -109,7 +140,7 @@ func listen() (uintptr, int, error) {
 type winClip struct{}
 
 func (winClip) sequence() uint32 {
-	r, _, _ := user.NewProc("GetClipboardSequenceNumber").Call()
+	r, _, _ := clipSequence.Call()
 	return uint32(r)
 }
 func withClipboard(fn func() error) error {
@@ -123,7 +154,7 @@ func withClipboard(fn func() error) error {
 	}
 	defer user.NewProc("DestroyWindow").Call(wnd)
 	for i := 0; i < 25; i++ {
-		ok, _, _ := user.NewProc("OpenClipboard").Call(wnd)
+		ok, _, _ := openClip.Call(wnd)
 		if ok != 0 {
 			defer user.NewProc("CloseClipboard").Call()
 			return fn()
@@ -137,16 +168,16 @@ const cfUnicodeText = 13
 
 func registered(name string) uintptr {
 	p := utf(name)
-	kind, _, _ := user.NewProc("RegisterClipboardFormatW").Call(uintptr(unsafe.Pointer(p)))
+	kind, _, _ := registerFormat.Call(uintptr(unsafe.Pointer(p)))
 	runtime.KeepAlive(p)
 	return kind
 }
 func available(kind uintptr) bool {
-	r, _, _ := user.NewProc("IsClipboardFormatAvailable").Call(kind)
+	r, _, _ := clipAvailable.Call(kind)
 	return r != 0
 }
 func dataPrefix(kind uintptr, limit int) ([]byte, error) {
-	h, _, _ := user.NewProc("GetClipboardData").Call(kind)
+	h, _, _ := clipData.Call(kind)
 	if h == 0 {
 		return nil, errUnavailable
 	}
@@ -157,13 +188,13 @@ func dataPrefix(kind uintptr, limit int) ([]byte, error) {
 	if size > uintptr(limit) {
 		size = uintptr(limit)
 	}
-	p, _, _ := kernel.NewProc("GlobalLock").Call(h)
+	p, _, _ := lockGlobal.Call(h)
 	if p == 0 {
 		return nil, errUnavailable
 	}
-	defer kernel.NewProc("GlobalUnlock").Call(h)
+	defer unlockGlobal.Call(h)
 	buf := make([]byte, int(size))
-	kernel.NewProc("RtlMoveMemory").Call(uintptr(unsafe.Pointer(&buf[0])), p, size)
+	moveBytes.Call(uintptr(unsafe.Pointer(&buf[0])), p, size)
 	runtime.KeepAlive(buf)
 	return buf, nil
 }
@@ -190,18 +221,18 @@ func (w winClip) read(base uint32) (text string, err error) {
 // Allocate everything before emptying the clipboard. SetClipboardData takes
 // ownership only on success. On errors free any remaining HGLOBAL ourselves.
 func globalData(data []byte) uintptr {
-	h, _, _ := kernel.NewProc("GlobalAlloc").Call(0x42, uintptr(len(data)))
+	h, _, _ := allocGlobal.Call(0x42, uintptr(len(data)))
 	if h == 0 {
 		return 0
 	}
-	p, _, _ := kernel.NewProc("GlobalLock").Call(h)
+	p, _, _ := lockGlobal.Call(h)
 	if p == 0 {
-		kernel.NewProc("GlobalFree").Call(h)
+		freeGlobal.Call(h)
 		return 0
 	}
-	kernel.NewProc("RtlMoveMemory").Call(p, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
+	moveBytes.Call(p, uintptr(unsafe.Pointer(&data[0])), uintptr(len(data)))
 	runtime.KeepAlive(data)
-	kernel.NewProc("GlobalUnlock").Call(h)
+	unlockGlobal.Call(h)
 	return h
 }
 func (w winClip) publish(text string, base uint32) (seq uint32, err error) {
@@ -221,7 +252,7 @@ func (w winClip) publish(text string, base uint32) (seq uint32, err error) {
 		defer func() {
 			for _, item := range items {
 				if item.h != 0 {
-					kernel.NewProc("GlobalFree").Call(item.h)
+					freeGlobal.Call(item.h)
 				}
 			}
 		}()
@@ -235,7 +266,7 @@ func (w winClip) publish(text string, base uint32) (seq uint32, err error) {
 			return errUnavailable
 		}
 		for i, item := range items {
-			if ok, _, _ := user.NewProc("SetClipboardData").Call(item.kind, item.h); ok == 0 {
+			if ok, _, _ := setClip.Call(item.kind, item.h); ok == 0 {
 				return errUnavailable
 			}
 			items[i].h = 0
@@ -295,19 +326,64 @@ func loadKey() (string, bool, error) {
 	return string(b), false, e
 }
 
+// PROCESS_MEMORY_COUNTERS_EX. Query our own process on request only.
+func showUsage() {
+	var info struct {
+		size, faults                             uint32
+		peakWorkingSet, workingSet               uintptr
+		peakPaged, paged, peakNonPaged, nonPaged uintptr
+		pagefile, peakPagefile, privateUsage     uintptr
+	}
+	info.size = uint32(unsafe.Sizeof(info))
+	proc, err := syscall.GetCurrentProcess()
+	if err != nil {
+		fmt.Println("\n无法读取进程信息")
+		return
+	}
+	ok, _, _ := kernel.NewProc("K32GetProcessMemoryInfo").Call(uintptr(proc), uintptr(unsafe.Pointer(&info)), uintptr(info.size))
+	if ok == 0 {
+		fmt.Println("\n无法读取内存信息")
+		return
+	}
+	const mb = 1024 * 1024
+	fmt.Printf("\n工作集 %.1f MiB，峰值 %.1f MiB，私有提交 %.1f MiB", float64(info.workingSet)/mb, float64(info.peakWorkingSet)/mb, float64(info.privateUsage)/mb)
+	var count uint32
+	ok, _, _ = kernel.NewProc("GetProcessHandleCount").Call(uintptr(proc), uintptr(unsafe.Pointer(&count)))
+	if ok != 0 {
+		fmt.Printf("，句柄 %d", count)
+	}
+	fmt.Println()
+}
+
+// Refresh a single line in an interactive terminal. A redirected stream
+// doesn't need a copy of every switch, even if it is just a status code.
+func consoleStatus() func(string) {
+	var mode uint32
+	if syscall.GetConsoleMode(syscall.Handle(os.Stdout.Fd()), &mode) != nil {
+		return func(string) {}
+	}
+	return func(text string) {
+		fmt.Print("\r                                                                \r", text)
+	}
+}
+
 func run() error {
 	kernel.NewProc("SetConsoleOutputCP").Call(65001)
 	mutexName := utf("Local\\BTSwitch-Text-Clipboard")
 	mutex, _, merr := kernel.NewProc("CreateMutexW").Call(0, 0, uintptr(unsafe.Pointer(mutexName)))
 	runtime.KeepAlive(mutexName)
+	if mutex != 0 {
+		defer syscall.CloseHandle(syscall.Handle(mutex))
+	}
 	if mutex == 0 || merr == syscall.Errno(183) {
 		return errors.New("请检查是否已经运行 BTSwitch 接收端")
 	}
-	defer syscall.CloseHandle(syscall.Handle(mutex))
 	fd, port, e := listen()
 	if e != nil {
 		return e
 	}
+	defer syscall.WSACleanup()
+	defer closeSocket.Call(fd)
 	key, first, e := loadKey()
 	if e != nil {
 		return e
@@ -317,22 +393,26 @@ func run() error {
 		return e
 	}
 	fmt.Printf("BTSwitch 1.10.0  |  文字剪贴板  |  经典蓝牙通道 %d\n", port)
-	show := func() { fmt.Printf("配对码（请勿分享） %s\n", key) }
+	show := func() { fmt.Printf("\n配对码（请勿分享） %s\n", key) }
 	if first {
 		show()
 	}
-	fmt.Println("Mac 菜单栏 ⇄ → 配对文字剪贴板，选择本机，填写通道和配对码。\n按 P 再回车显示配对码。本窗口可以最小化，关闭窗口即停止。\n只在切换时同步新文字，未标记的敏感文字也可能发送。请只配对自己的电脑。")
+	fmt.Println("Mac 菜单栏 ⇄ → 配对文字剪贴板，选择本机，填写通道和配对码。\n输入 P 查看配对码，M 查看内存和句柄，按回车确认。窗口可最小化，关闭即停止。\n只在切换时同步新文字，未标记的敏感文字也可能发送。请只配对自己的电脑。")
 	go func() {
 		in := bufio.NewScanner(os.Stdin)
 		for in.Scan() {
-			if strings.EqualFold(strings.TrimSpace(in.Text()), "p") {
+			switch strings.ToLower(strings.TrimSpace(in.Text())) {
+			case "p":
 				show()
+			case "m":
+				showUsage()
 			}
 		}
 	}()
+	status := consoleStatus()
 	state := serverState{}
 	for {
-		client, _, _ := ws.NewProc("accept").Call(fd, 0, 0)
+		client, _, _ := acceptSocket.Call(fd, 0, 0)
 		if client == ^uintptr(0) {
 			return errors.New("蓝牙连接中断，请重启接收端")
 		}
@@ -345,7 +425,7 @@ func run() error {
 		err := link.Handshake()
 		if !watchdog.Stop() || err != nil || link.ConnectionState().NegotiatedProtocol != protocol {
 			conn.Close()
-			fmt.Println("配对验证失败，请检查配对码。")
+			status("配对验证失败，请检查配对码。")
 			continue
 		}
 		limit := time.AfterFunc(12*time.Second, func() { conn.Close() })
@@ -357,20 +437,20 @@ func run() error {
 		case err != nil:
 			switch err {
 			case errChanged, errStale, errTooLarge, errUnavailable, errProtocol:
-				fmt.Println("未同步", err)
+				status("未同步 · " + err.Error())
 			default:
-				fmt.Println("未同步，请检查蓝牙和两端版本后重新复制。")
+				status("未同步，请检查蓝牙和两端版本后重新复制。")
 			}
 		case sent && state.session != "":
-			fmt.Println("✓ 文字已就绪，请按 Ctrl+V。")
+			status("✓ 文字已就绪，请按 Ctrl+V。")
 		case sent:
-			fmt.Println("✓ 文字已发送，请等 Mac 显示 ⇄✓。")
+			status("✓ 文字已发送，请等 Mac 显示 ⇄✓。")
 		case prev == state.session:
-			fmt.Println("✓ 文字版配对验证通过。")
+			status("✓ 文字版配对验证通过。")
 		case state.session != "":
-			fmt.Println("已切到 Windows，可以复制文字。")
+			status("已切到 Windows，可以复制文字。")
 		default:
-			fmt.Println("没有可回传的新文字。")
+			status("没有可回传的新文字。")
 		}
 	}
 }

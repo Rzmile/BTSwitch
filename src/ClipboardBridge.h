@@ -1,4 +1,5 @@
 #pragma once
+#include <fcntl.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <Security/Security.h>
 
@@ -83,7 +84,7 @@ static NSDictionary *loadPair(void){
 @property NSTimeInterval toWindowsMS,toMacMS;
 @property(strong) NSStatusItem *indicator;
 @property(strong) NSDictionary *pair;
-@property(strong) NSTask *worker;
+@property(strong) NSTask *worker,*retiring;
 @property(copy) NSString *session;
 @property NSInteger previous;
 @property BOOL inWindows,configuring,paused;
@@ -144,6 +145,9 @@ static NSDictionary *loadPair(void){
 - (void)cancel {
     NSTask *task=self.worker;
     self.worker=nil;self.session=nil;self.inWindows=NO;self.configuring=NO;
+    // Invalidate the callback immediately, but retain a single-flight gate until
+    // the worker has exited and the pipe reader has released its resources.
+    if(task)self.retiring=task;
     if(task.running)[task terminate];
 }
 - (void)togglePause:(id)sender {
@@ -166,26 +170,36 @@ static NSDictionary *loadPair(void){
 }
 
 - (void)invoke:(NSDictionary*)request completion:(void(^)(NSDictionary*))done {
+    if(self.worker||self.retiring){
+        done(@{@"Error":@"上次同步尚在退出，请稍后重新复制并切换"});return;
+    }
     NSTask *task=[NSTask new];NSPipe *input=[NSPipe pipe],*output=[NSPipe pipe];
     task.executableURL=[NSBundle.mainBundle.bundleURL URLByAppendingPathComponent:@"Contents/Helpers/TextBridge"];
     task.standardInput=input;task.standardOutput=output;task.standardError=NSFileHandle.fileHandleWithNullDevice;
-    NSData *data=[NSJSONSerialization dataWithJSONObject:request options:0 error:nil];
-    if(!data || ![task launchAndReturnError:nil]){
+    // Cancellation during a large write must not deliver SIGPIPE to the menu app.
+    if(fcntl(input.fileHandleForWriting.fileDescriptor,F_SETNOSIGPIPE,1)<0||
+       ![task launchAndReturnError:nil]){
         done(@{@"Error":@"无法启动传输组件，请检查应用包"});return;
     }
     self.worker=task;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
-        NSError *err=nil;
-        [input.fileHandleForWriting writeData:data error:&err];
-        [input.fileHandleForWriting closeFile];
-        NSData *reply=[output.fileHandleForReading readDataToEndOfFile];
-        [task waitUntilExit];
-        NSDictionary *res=reply.length?[NSJSONSerialization JSONObjectWithData:reply options:0 error:nil]:nil;
-        dispatch_async(dispatch_get_main_queue(),^{
-            if(self.worker!=task)return;
-            self.worker=nil;
-            done(res?:@{@"Error":@"蓝牙连接中断或超时，请检查 Windows 窗口"});
-        });
+        @autoreleasepool {
+            NSError *err=nil;
+            NSData *data=[NSJSONSerialization dataWithJSONObject:request options:0 error:&err];
+            if(data)[input.fileHandleForWriting writeData:data error:&err];
+            [input.fileHandleForWriting closeFile];
+            NSData *reply=[output.fileHandleForReading readDataToEndOfFileAndReturnError:NULL];
+            [output.fileHandleForReading closeFile];
+            [task waitUntilExit];
+            NSDictionary *res=(!err&&reply.length&&task.terminationStatus==0)?
+                [NSJSONSerialization JSONObjectWithData:reply options:0 error:nil]:nil;
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(self.retiring==task)self.retiring=nil;
+                if(self.worker!=task)return;
+                self.worker=nil;
+                done(res?:@{@"Error":@"蓝牙连接中断或超时，请检查 Windows 窗口"});
+            });
+        }
     });
 }
 - (void)checkLink:(id)sender {

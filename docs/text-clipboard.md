@@ -24,7 +24,7 @@
 
 ### 单次同步用时（毫秒）
 
-每格依次为 Mac → Windows 和 Windows → Mac。每个方向各跑 7 次取中位数，共 168 次。
+下表沿用构建 19 的速度仿真。每格依次为 Mac → Windows 和 Windows → Mac。每个方向各跑 7 次取中位数，共 168 次。
 
 | 纯文字 | 50 kB/s | 100 kB/s | 200 kB/s |
 |---|---:|---:|---:|
@@ -37,12 +37,37 @@
 
 实机上打开 Mac 菜单，查看“最近同步”。从确认切换开始计时，到收到 Windows 写入确认或写好 Mac 剪贴板为止，包含真实建链。仅保留两个方向各自最近一个成功用时，退出即清除。使用“测试文字连接（不传内容）”可单独测建链、握手和空消息。
 
+## 内存与退出检查（1.10.0，构建 20）
+
+同一 Mac 测试进程复用一个剪贴板控制器，先连续 25 次取消大段文字并立即重试，再运行 500 个往返。每第五个往返使用 64 KiB 边界样本，其余为 1 KiB。测试程序用独立剪贴板和模拟蓝牙通道，不包含日常使用中的 BT Remote、真实键鼠事件和 Windows 系统进程。
+
+| 已完成切换数 | Mac 测试进程物理内存 | 文件描述符 | 残留子进程 |
+| ---: | ---: | ---: | ---: |
+| 20 | 8.61 MiB | 3 | 0 |
+| 200 | 8.81 MiB | 3 | 0 |
+| 400 | 8.97 MiB | 3 | 0 |
+| 800 | 8.66 MiB | 3 | 0 |
+| 1,000 | 8.55 MiB | 3 | 0 |
+
+传输期间，单独的助手进程采样最高 6.19 MiB。该测试助手在同一进程模拟 Windows 对端。物理内存采样可能漏掉瞬时峰值。取消时等旧助手退出后才能开始下一次同步，不排队保存文字。
+
+另外 5,000 次本地协议仿真中，测试进程主动垃圾回收后，堆内存六次采样在 679～714 KiB 间。接收程序不会在每次切换时强制回收。Windows 文字格式转换的基准测试每项跑 300 次，以下为单次编码加解码的累计临时分配量，不表示程序的常驻内存。
+
+| 合成样本 | 调整前 | 调整后 |
+| --- | ---: | ---: |
+| 1 KiB 英文 | 24,320 B | 3,328 B |
+| 混合中文和表情 | 1,058,176 B | 245,760 B |
+| 64 KiB 换行符 | 4,187,520 B | 335,872 B |
+
+实际 Windows 工作集、私有提交及句柄数可在接收窗口按 M 再回车查看。建议对比连接前、多次切换后和闲置时的数值。峰值只反映此前达到过的最高值。计数器来自 [Windows 进程内存信息](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-process_memory_counters_ex)和[句柄计数](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocesshandlecount)。程序不保存这些采样或剪贴板历史。
+
 ## 复现
 
 ```sh
 bash build.sh
 (cd bridge && go test -race -count=1 -v ./...)
-python3 tests/macos/run.py --speed
+python3 tests/macos/run.py --speed --memory
+(cd bridge && BTS_MEMORY_TEST=1 go test -count=1 -v -run '^TestSessionLifetime$' -bench '^BenchmarkClipboardCodec' -benchtime=300x -benchmem .)
 ```
 
 ## 双机验收

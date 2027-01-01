@@ -68,9 +68,10 @@ func newPair() *pair {
 func (p *pair) run(t *testing.T, q request) (result, int, error) {
 	t.Helper()
 	a, b := net.Pipe()
-	deadline := time.Now().Add(3 * time.Second)
-	a.SetDeadline(deadline)
-	b.SetDeadline(deadline)
+	// A net.Pipe retains its deadline closures after Close until they fire.
+	// One cancellable watchdog per simulated link avoids retaining old pipes.
+	watchdog := time.AfterFunc(3*time.Second, func() { a.Close(); b.Close() })
+	defer watchdog.Stop()
 	client, server := &meter{Conn: a}, &meter{Conn: b}
 	wc, e := secureConfig(p.winKey, true)
 	if e != nil {

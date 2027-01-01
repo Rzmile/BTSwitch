@@ -9,7 +9,7 @@ static NSPasteboard *simBoard;
 @implementation Sim
 - (void)show:(NSString *)msg mark:(NSString *)mark {
     self.last=mark;
-    if([mark isEqual:@"!"])fprintf(stderr,"status: %s\n", msg.UTF8String);
+    if([mark isEqual:@"!"]&&!getenv("BTS_SIM_MEMORY"))fprintf(stderr,"status: %s\n", msg.UTF8String);
 }
 @end
 static void waitDone(Sim *b) {
@@ -46,6 +46,86 @@ static void benchmark(NSString *key) {
         }
     }
 }
+#include <libproc.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+static uint64_t footprint(pid_t pid) {
+    struct rusage_info_v2 u={0};
+    if(proc_pid_rusage(pid,RUSAGE_INFO_V2,(rusage_info_t *)&u)!=0)return 0;
+    return u.ri_phys_footprint;
+}
+static void cancelStress(Sim *client) {
+    NSString *data=[@"" stringByPaddingToLength:65536 withString:@"\\n" startingAtIndex:0];
+    for(int i=0;i<25;i++){
+        @autoreleasepool {
+            put(data);
+            [client enterWindows];
+            NSTask *old=client.worker;
+            assert(old);
+            [client cancel];
+            assert(!client.worker&&client.retiring==old);
+            [client enterWindows];
+            assert(!client.worker&&!client.session&&client.retiring==old);
+            [client cancel];
+            NSDate *until=[NSDate dateWithTimeIntervalSinceNow:5];
+            while(client.retiring && until.timeIntervalSinceNow>0)
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.003]];
+            assert(!client.retiring&&!old.running);
+        }
+    }
+    assert(waitpid(-1,NULL,WNOHANG)==-1&&errno==ECHILD);
+    puts("PASS 25 cancelled large writes with immediate re-entry, no overlapping helpers");
+}
+static void memoryTest(NSString *key) {
+    Sim *client=[Sim new];
+    client.timing=[[NSMenuItem alloc] initWithTitle:@"memory" action:nil keyEquivalent:@""];
+    client.previous=simBoard.changeCount;
+    NSString *small=[@"" stringByPaddingToLength:1024 withString:@"m" startingAtIndex:0];
+    NSString *large=[@"" stringByPaddingToLength:65536 withString:@"\n" startingAtIndex:0];
+    uint64_t base=0,helper=0;
+    int baseFD=0;
+    client.pair=@{@"Address":@"limit",@"Port":@27,@"Key":key};
+    cancelStress(client);
+    for(int pass=1;pass<=500;pass++){
+        @autoreleasepool {
+            BOOL full=pass%5==0;
+            client.pair=@{@"Address":full?@"limit":@"speed-1024",@"Port":@27,@"Key":key};
+            put(full?large:small);
+            for(int leg=0;leg<2;leg++){
+                if(leg==0)[client enterWindows];else [client returnMac];
+                NSTask *task=client.worker;
+                assert(task);
+                NSDate *end=[NSDate dateWithTimeIntervalSinceNow:10];
+                while(client.worker&&end.timeIntervalSinceNow>0){
+                    if(task.running){uint64_t sample=footprint(task.processIdentifier);if(sample>helper)helper=sample;}
+                    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.004]];
+                }
+                assert(!client.worker&&!task.running&&[client.last isEqual:@"✓"]);
+            }
+        }
+        if(pass==10||pass==50||pass%100==0){
+            @autoreleasepool {
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.12]];
+                assert(!client.worker&&!client.session);
+                assert(waitpid(-1,NULL,WNOHANG)==-1&&errno==ECHILD);
+                struct proc_fdinfo fds[512];
+                int n=proc_pidinfo(getpid(),PROC_PIDLISTFDS,0,fds,sizeof(fds));
+                assert(n>0&&n<sizeof(fds));
+                int count=n/sizeof(fds[0]);
+                uint64_t host=footprint(getpid());
+                assert(host>0);
+                if(!base){base=host;baseFD=count;}
+                printf("%d switches: host %.2f MiB, sampled helper peak %.2f MiB, fds %d, no remaining children\n",
+                    pass*2,host/1048576.0,helper/1048576.0,count);
+                fflush(stdout);
+                assert(count<=baseFD+2 && host<=base+8*1024*1024);
+            }
+        }
+    }
+}
+
 int main(void){
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -53,6 +133,11 @@ int main(void){
         assert(simBoard);
         NSString *key=NSProcessInfo.processInfo.environment[@"BTS_SIM_KEY"];
         assert(key.length==26);
+        if(getenv("BTS_SIM_MEMORY")){
+            memoryTest(key);
+            [simBoard releaseGlobally];
+            return 0;
+        }
         if(getenv("BTS_SIM_RATE")){
             benchmark(key);
             [simBoard releaseGlobally];

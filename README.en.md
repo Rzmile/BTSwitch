@@ -19,7 +19,7 @@ The two utilities are locally signed, without Apple notarization. Review the sou
 
 ## Optional Bluetooth clipboard
 
-Clipboard synchronization starts off. Keyboard and mouse switching still works without a Windows companion app. To sync text, first keep the existing keyboard pairing and verify Bluetooth Classic RFCOMM pairing between the computers. Start the portable **BTSwitch-Windows.exe** from the local Windows x64 package. On the Mac choose **⇄ → 配对文字剪贴板…**, verify the device and enter the channel and 26-character code shown on Windows. P followed by Enter displays the code again. Keep it private.
+Clipboard synchronization starts off. Keyboard and mouse switching still works without a Windows companion app. To sync text, first keep the existing keyboard pairing and verify Bluetooth Classic RFCOMM pairing between the computers. Start the portable **BTSwitch-Windows.exe** from the local Windows x64 package. On the Mac choose **⇄ → 配对文字剪贴板…**, verify the device and enter the channel and 26-character code shown on Windows. P followed by Enter displays the code again. Keep it private. Type M and press Enter to inspect the receiver’s memory usage and handle count. The Mac helper exits after each exchange. The Windows receiver blocks while waiting for a connection.
 
 - Copy with Command+C, switch with Control+Option, wait for Win✓ and paste with Ctrl+V.
 - On Windows, wait for Win… to clear before copying with Ctrl+C. Switch back, wait for ⇄✓ and paste with Command+V.

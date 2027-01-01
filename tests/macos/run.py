@@ -63,6 +63,7 @@ def prepare(directory):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--speed", action="store_true", help="also time mock links at 50/100/200 kB/s")
+    parser.add_argument("--memory", action="store_true", help="stress one clipboard bridge and track resources")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="btswitch-sim-") as tmp:
         directory = Path(tmp).resolve()
@@ -70,7 +71,10 @@ def main():
         key = base64.b32encode(secrets.token_bytes(16)).decode("ascii").rstrip("=")
         env = dict(os.environ, BTS_SIM_KEY=key)
         env.pop("BTS_SIM_RATE", None)
+        env.pop("BTS_SIM_MEMORY", None)
         subprocess.run([runner], check=True, env=env, timeout=85)
+        if args.memory:
+            subprocess.run([runner], check=True, env=dict(env, BTS_SIM_MEMORY="1"), timeout=260)
         if args.speed:
             print("Simulated bytes/s | UTF-8 bytes | median to Windows (ms) | median to Mac (ms)", flush=True)
             for rate in (50000, 100000, 200000):

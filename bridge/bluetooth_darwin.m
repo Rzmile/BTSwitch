@@ -30,7 +30,11 @@ int btOpen(char *address,int port){
     struct timeval timeout={20,0};
     setsockopt(sink,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
     receiver=[TextChannel new];
-    if([device openRFCOMMChannelSync:&channel withChannelID:port delegate:receiver]!=kIOReturnSuccess || !channel)return -3;
+    if([device openRFCOMMChannelSync:&channel withChannelID:port delegate:receiver]!=kIOReturnSuccess || !channel){
+        [receiver release]; receiver=nil;
+        close(fds[0]);close(fds[1]);sink=-1;
+        return -3;
+    }
     return fds[0];
  }
 }
