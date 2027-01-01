@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <Security/Security.h>
+#import "TextLink.h"
 
 static const NSUInteger maxClipboardBytes=64*1024;
 static BOOL validClipboardText(NSString *s){
@@ -87,10 +88,200 @@ static NSDictionary *loadPair(void){
 @property(strong) NSTask *worker,*retiring;
 @property(copy) NSString *session;
 @property NSInteger previous;
-@property BOOL inWindows,configuring,paused;
+@property BOOL inWindows,configuring,paused,legacy,searching,portChanged,loading;
+@property NSUInteger epoch,retries,searchAttempts;
+@property(strong) TextLink *link;
+@property(strong) NSMenuItem *autoItem;
+@property(copy) void (^waitForLink)(NSDictionary*);
 @end
 
 @implementation ClipboardBridge
+- (void)health:(NSString*)status {
+    // One bounded status, no device address, code or clipboard content.
+    NSUserDefaults *d=NSUserDefaults.standardUserDefaults;
+    if(![[d stringForKey:@"TextHealth"] isEqual:status])[d setObject:status forKey:@"TextHealth"];
+}
+- (void)stopLink {
+    ++self.epoch;self.waitForLink=nil;
+    [self.link stop];
+}
+- (void)retryLink {
+    if(self.retries>=4||self.paused||self.legacy||!self.pair)return;
+    int seconds=(int[]){2,6,15,40}[self.retries++];
+    NSUInteger epoch=self.epoch;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,seconds*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        if(self.epoch==epoch&&!self.worker&&!self.link.task&&!self.configuring&&!self.paused)
+            [self connectKnown];
+    });
+}
+- (void)connectKnown {
+    if(!self.pair||self.paused||self.link.task||self.legacy||self.configuring||self.worker)return;
+    NSDictionary *picked=self.pair;
+    NSUInteger epoch=++self.epoch;
+    [self health:@"正在连接"];
+    if(!self.inWindows)self.info.title=@"文字剪贴板 · 正在自动连接";
+    __weak ClipboardBridge *weak=self;
+    [self.link start:picked done:^(NSDictionary *reply){
+        ClipboardBridge *a=weak;
+        if(!a||a.epoch!=epoch)return;
+        void (^waiting)(NSDictionary*)=a.waitForLink;a.waitForLink=nil;
+        if([reply[@"Error"] length]){
+            [a health:@"连接失败"];
+            if(waiting){NSMutableDictionary *failure=reply.mutableCopy;failure[@"NotSent"]=@YES;waiting(failure);}
+            else [a show:reply[@"Error"] mark:@"!"];
+            if([reply[@"Retry"] boolValue]){
+                if(a.retries==0)[a lookupPort];
+                [a retryLink];
+            }
+            return;
+        }
+        a.retries=0;
+        if(a.portChanged&&picked==a.pair&&savePair(picked))a.portChanged=NO;
+        a.legacy=![reply[@"Keep"] boolValue];
+        [a health:a.legacy?@"已验证 · 旧接收端":@"已连接"];
+        if(!waiting)[a show:a.legacy?@"文字已验证 · 请更新 Windows 端以保持连接":@"文字剪贴板 · 已连接，切换时同步" mark:@""];
+        else waiting(reply);
+    } lost:^{
+        ClipboardBridge *a=weak;
+        if(!a||a.epoch!=epoch)return;
+        [a health:@"连接断开"];
+        [a show:@"文字连接已断开，正在重试" mark:@"!"];
+        [a retryLink];
+    }];
+}
+- (void)lookupPort {
+    NSString *addr=self.pair[@"Address"];
+    IOBluetoothDevice *device=[IOBluetoothDevice deviceWithAddressString:addr];
+    if(!device.isPaired)return;
+    NSDictionary *known=self.pair;
+    [[TextSearch new] find:device done:^(IOBluetoothDevice *d,int port){
+        if(!port||self.pair!=known||self.link.ready||self.paused||self.configuring)return;
+        if(port==[known[@"Port"] intValue])return;
+        NSMutableDictionary *next=known.mutableCopy;next[@"Port"]=@(port);
+        // Keep the existing TLS pin. Only save a changed channel once verified.
+        self.pair=next;
+        self.portChanged=YES;
+        if(!self.link.task)[self connectKnown];
+    }];
+}
+- (NSDictionary*)storedPair {return loadPair();}
+- (void)restorePair {
+    if(self.loading||self.pair)return;
+    self.loading=YES;
+    self.info.title=@"文字 · 等待钥匙串允许，键鼠仍可用";
+    [self health:@"等待钥匙串允许"];
+    [self updateMenu];
+    NSUInteger epoch=self.epoch;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        @autoreleasepool{
+            NSDictionary *saved=[self storedPair];
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.loading=NO;
+                if(self.epoch!=epoch||self.pair){[self updateMenu];return;}
+                if(![saved isKindOfClass:NSDictionary.class] ||
+                   ![saved[@"Key"] isKindOfClass:NSString.class] || [saved[@"Key"] length]!=26 ||
+                   ![saved[@"Address"] isKindOfClass:NSString.class] || ![saved[@"Address"] length] ||
+                   ![saved[@"Port"] isKindOfClass:NSNumber.class] ||
+                   [saved[@"Port"] intValue]<1||[saved[@"Port"] intValue]>30){
+                    [self health:@"未取得原配对"];
+                    self.info.title=@"文字 · 请点重试并允许钥匙串访问";
+                    [self updateMenu];return;
+                }
+                self.pair=saved;
+                self.paused=[NSUserDefaults.standardUserDefaults boolForKey:@"TextPairPaused"];
+                [self updateMenu];
+                if(self.paused){self.info.title=@"文字剪贴板 · 已暂停";[self health:@"已暂停"];return;}
+                self.previous=self.board.changeCount;
+                [self connectKnown];
+            });
+        }
+    });
+}
+- (void)discover:(id)sender {
+    if(self.pair||self.inWindows||self.configuring||self.searching)return;
+    NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
+    if([prefs boolForKey:@"TextPairEnabled"]){
+        [self restorePair];return;
+    }
+    if(!sender&&[prefs boolForKey:@"TextAutoOff"])return;
+    NSMutableArray *computers=[NSMutableArray new];
+    for(IOBluetoothDevice *d in [IOBluetoothDevice pairedDevices]){
+        if(d.addressString.length&&d.deviceClassMajor==kBluetoothDeviceClassMajorComputer)[computers addObject:d];
+    }
+    if(!computers.count){
+        self.info.title=@"文字 · 请先在系统蓝牙中配对电脑";return;
+    }
+    self.searching=YES;
+    self.info.title=@"文字 · 正在查找已配对的 Windows 接收端";
+    __block NSUInteger left=computers.count;
+    NSMutableArray *found=[NSMutableArray new];
+    NSUInteger epoch=self.epoch;
+    for(IOBluetoothDevice *d in computers){
+        [[TextSearch new] find:d done:^(IOBluetoothDevice *device,int port){
+            if(port)[found addObject:@{@"Port":@(port),@"Address":device.addressString,@"Name":device.name?:@"Windows"}];
+            if(--left)return;
+            self.searching=NO;
+            if(self.epoch!=epoch||self.pair||self.configuring||self.inWindows)return;
+            if(found.count!=1){
+                self.info.title=found.count?@"发现多台电脑，请手动选择配对":@"未找到文字端 · 请启动 Windows 接收端";
+                if(!sender&&!found.count&&self.searchAttempts++<2)
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(self.epoch==epoch)[self discover:nil];});
+                return;
+            }
+            NSDictionary *deviceInfo=found.firstObject;
+            self.configuring=YES;
+            NSAlert *a=[NSAlert new];a.messageText=@"要与这台电脑共享文字剪贴板吗？";
+            a.informativeText=[NSString stringWithFormat:@"%@  ·  %@\n仅需首次确认。切换键鼠时会传送新复制的文字，可能含密码和验证码。请在自己的 Windows 上确认。",deviceInfo[@"Name"],deviceInfo[@"Address"]];
+            [a addButtonWithTitle:@"连接并启用"];[a addButtonWithTitle:@"暂不启用"];
+            [NSApp activateIgnoringOtherApps:YES];
+            if([a runModal]!=NSAlertFirstButtonReturn){
+                self.configuring=NO;[prefs setBool:YES forKey:@"TextAutoOff"];self.info.title=@"文字剪贴板 · 未启用";return;
+            }
+            [self show:@"请在 Windows 上确认首次连接" mark:@"…"];
+            NSDictionary *q=@{@"Enroll":@YES,@"Address":deviceInfo[@"Address"],@"Port":deviceInfo[@"Port"]};
+            [self.link start:q done:^(NSDictionary *r){
+                self.configuring=NO;
+                NSString *key=r[@"NewKey"];
+                if(key.length!=26||![r[@"Keep"] boolValue]){
+                    [self.link stop];[self show:[r[@"Error"] length]?r[@"Error"]:@"无法自动配对，请用备用配对" mark:@"!"];return;
+                }
+                NSDictionary *pair=@{@"Address":q[@"Address"],@"Port":q[@"Port"],@"Key":key};
+                if(!savePair(pair)){[self.link stop];[self show:@"无法保存到钥匙串，请用备用配对" mark:@"!"];return;}
+                self.pair=pair;self.previous=self.board.changeCount;
+                [prefs setBool:YES forKey:@"TextPairEnabled"];
+                [prefs removeObjectForKey:@"TextAutoOff"];[prefs removeObjectForKey:@"TextPairPaused"];
+                [self health:@"已连接"];[self updateMenu];
+                [self show:@"文字已连接，请复制新文字后切换" mark:@"✓"];
+            } lost:^{[self health:@"连接断开"];[self retryLink];}];
+        }];
+    }
+}
+- (void)transfer:(NSDictionary*)q completion:(void(^)(NSDictionary*))done {
+    if(!self.link||self.legacy||self.paused||!self.pair){[self invoke:q completion:done];return;}
+    if(!self.link.ready){
+        if(self.waitForLink){done(@{@"Error":@"文字连接尚未就绪"});return;}
+        __weak ClipboardBridge *weak=self;self.waitForLink=^(NSDictionary *r){
+            if([r[@"Error"] length])done(r);
+            else [weak transfer:q completion:done];
+        };
+        if(!self.link.task)[self connectKnown];
+        return;
+    }
+    NSMutableDictionary *body=q.mutableCopy;
+    [body removeObjectsForKeys:@[@"Key",@"Port",@"Address"]];
+    [self.link send:body done:^(NSDictionary *reply){
+        if([reply[@"Error"] length]){
+            [self health:@"同步失败"];[self retryLink];
+        }else if([q[@"Op"] isEqual:@"enter"]){
+            [self health:[q[@"Text"] length]?@"发送成功":@"无新文字，已建立回传会话"];
+        }else if([q[@"Op"] isEqual:@"return"]){
+            [self health:[reply[@"Text"] length]?@"收到新文字":@"Windows 无新文字"];
+        }
+        done(reply);
+    }];
+}
+
+
 - (void)show:(NSString*)text mark:(NSString*)mark {
     self.info.title=text;
     self.indicator.button.toolTip=text;
@@ -116,9 +307,13 @@ static NSDictionary *loadPair(void){
 }
 - (void)updateMenu {
     BOOL paired=self.pair!=nil;
+    BOOL known=[NSUserDefaults.standardUserDefaults boolForKey:@"TextPairEnabled"];
+    self.autoItem.hidden=paired||self.loading;
+    self.autoItem.title=known?@"重试读取已有文字配对":@"自动查找 Windows 文字接收端";
+    self.setup.hidden=self.loading;
     self.pauseItem.hidden=!paired;self.linkItem.hidden=!paired;
     self.pauseItem.title=self.paused?@"恢复文字同步":@"暂停文字同步";
-    self.forget.hidden=![NSUserDefaults.standardUserDefaults boolForKey:@"TextPairEnabled"];
+    self.forget.hidden=!known||self.loading;
 }
 - (void)attach:(NSMenu*)menu status:(NSStatusItem*)item {
     self.indicator=item;
@@ -126,7 +321,10 @@ static NSDictionary *loadPair(void){
     self.info=[menu addItemWithTitle:@"文字剪贴板 · 未启用" action:nil keyEquivalent:@""];
     self.timing=[menu addItemWithTitle:@"最近同步" action:nil keyEquivalent:@""];
     [self resetTiming];
-    self.setup=[menu addItemWithTitle:@"配对文字剪贴板…" action:@selector(configure:) keyEquivalent:@""];
+    self.link=[TextLink new];
+    self.autoItem=[menu addItemWithTitle:@"自动查找 Windows 文字接收端" action:@selector(discover:) keyEquivalent:@""];
+    self.autoItem.target=self;
+    self.setup=[menu addItemWithTitle:@"备用 · 手动配对文字剪贴板…" action:@selector(configure:) keyEquivalent:@""];
     self.setup.target=self;
     self.pauseItem=[menu addItemWithTitle:@"暂停文字同步" action:@selector(togglePause:) keyEquivalent:@""];
     self.pauseItem.target=self;
@@ -135,14 +333,14 @@ static NSDictionary *loadPair(void){
     self.forget=[menu addItemWithTitle:@"关闭文字同步并忘记配对" action:@selector(disable:) keyEquivalent:@""];
     self.forget.target=self;
     if([NSUserDefaults.standardUserDefaults boolForKey:@"TextPairEnabled"]){
-        self.pair=loadPair();
-        self.paused=[NSUserDefaults.standardUserDefaults boolForKey:@"TextPairPaused"];
-        self.info.title=self.pair?(self.paused?@"文字剪贴板 · 已暂停":@"文字剪贴板 · 切换时同步"):@"文字剪贴板 · 请重新配对";
+        [self restorePair];
+    }else{
+        [self updateMenu];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{[self discover:nil];});
     }
-    [self updateMenu];
-    if(self.pair&&!self.paused)self.previous=self.board.changeCount;
 }
 - (void)cancel {
+    if(self.link.reply||self.waitForLink)[self stopLink];
     NSTask *task=self.worker;
     self.worker=nil;self.session=nil;self.inWindows=NO;self.configuring=NO;
     // Invalidate the callback immediately, but retain a single-flight gate until
@@ -152,15 +350,17 @@ static NSDictionary *loadPair(void){
 }
 - (void)togglePause:(id)sender {
     if(!self.pair||self.inWindows||self.configuring)return;
-    [self cancel];
+    [self cancel];[self stopLink];
     self.paused=!self.paused;
+    if(self.paused)[self health:@"已暂停"];
     [NSUserDefaults.standardUserDefaults setBool:self.paused forKey:@"TextPairPaused"];
-    if(!self.paused)self.previous=self.board.changeCount;
+    if(!self.paused){self.previous=self.board.changeCount;self.retries=0;[self connectKnown];}
     [self updateMenu];
     [self show:self.paused?@"文字剪贴板 · 已暂停":@"已恢复 · 请重新复制文字" mark:@""];
 }
 - (void)disable:(id)sender {
-    [self cancel];[self resetTiming];self.pair=nil;self.paused=NO;
+    [self cancel];[self stopLink];[self resetTiming];[self health:@"已关闭"];self.legacy=NO;self.pair=nil;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"TextAutoOff"];self.paused=NO;
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairEnabled"];
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairPaused"];
     OSStatus r=SecItemDelete((__bridge CFDictionaryRef)pairQuery());
@@ -203,23 +403,26 @@ static NSDictionary *loadPair(void){
     });
 }
 - (void)checkLink:(id)sender {
-    if(!self.pair||self.inWindows||self.worker||self.configuring)return;
+    if(!self.pair||self.inWindows||self.worker||self.configuring||self.link.reply)return;
     NSMutableDictionary *q=self.pair.mutableCopy;
     q[@"Op"]=@"test";
+    if(self.link&&!self.paused&&!self.link.ready){
+        self.legacy=NO;self.retries=0;[self connectKnown];return;
+    }
     self.configuring=YES;
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     [self show:@"正在测试文字连接 · 不传内容" mark:@"…"];
-    [self invoke:q completion:^(NSDictionary *reply){
+    [self transfer:q completion:^(NSDictionary *reply){
         self.configuring=NO;
         NSString *error=reply[@"Error"];
         if(error.length){[self show:error mark:@"!"];return;}
         NSTimeInterval ms=(NSProcessInfo.processInfo.systemUptime-start)*1000;
-        NSString *message=[NSString stringWithFormat:@"文字连接正常 · 建链及验证 %.0f 毫秒%@",ms,self.paused?@" · 仍暂停":@""];
+        NSString *message=[NSString stringWithFormat:@"文字连接正常 · 往返 %.0f 毫秒%@",ms,self.paused?@" · 仍暂停":@""];
         [self show:message mark:@""];
     }];
 }
 - (void)configure:(id)sender {
-    if(self.inWindows||self.worker||self.configuring)return;
+    if(self.inWindows||self.worker||self.configuring||self.loading)return;
     [NSApp activateIgnoringOtherApps:YES];
     NSAlert *alert=[NSAlert new];
     alert.messageText=@"配对 Windows 文字剪贴板";
@@ -259,18 +462,18 @@ static NSDictionary *loadPair(void){
             [self show:error mark:@"!"];
             NSAlert *a=[NSAlert new];a.messageText=@"未能启用文字剪贴板";a.informativeText=error;[a runModal];return;
         }
-        [self resetTiming];self.pair=config;self.paused=NO;
+        [self resetTiming];self.pair=config;self.legacy=NO;self.paused=NO;self.retries=0;
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairPaused"];
         [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"TextPairEnabled"];
         [self updateMenu];self.previous=self.board.changeCount;
-        [self show:@"文字剪贴板 · 配对成功，请重新复制文字" mark:@"✓"];
+        [self show:@"文字剪贴板 · 配对成功，请重新复制文字" mark:@"✓"];[self connectKnown];
     }];
 }
 
 - (void)enterWindows {
-    if(!self.pair||self.paused||self.configuring)return;
+    if(!self.pair||self.paused||self.configuring){self.inWindows=YES;return;}
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
-    [self cancel];
+    if(self.worker||(self.link.ready&&self.link.reply))[self cancel];
     self.inWindows=YES;
     self.session=NSUUID.UUID.UUIDString;
     NSPasteboard *pb=self.board;
@@ -284,9 +487,13 @@ static NSDictionary *loadPair(void){
     BOOL sending=text.length>0;
     if(sending)q[@"Text"]=text;
     [self show:sending?@"正在发送文字，等 Win✓ 再粘贴":@"正在连接文字剪贴板" mark:@"…"];
-    [self invoke:q completion:^(NSDictionary *reply){
+    [self transfer:q completion:^(NSDictionary *reply){
         NSString *error=reply[@"Error"];
-        if(error.length){self.session=nil;[self show:error mark:@"!"];return;}
+        if(error.length){
+            self.session=nil;
+            if(sending&&[reply[@"Retry"] boolValue]&&[reply[@"NotSent"] boolValue]&&pb.changeCount==snapshot)self.previous=snapshot-1;
+            [self show:error mark:@"!"];return;
+        }
         if(sending)[self recordFrom:start toWindows:YES];
         [self show:sending?@"Windows 文字已就绪 · Ctrl+V":(skip?:@"已连接 · 可在 Windows 复制新文字")
                mark:sending?@"✓":(skip?@"–":@"")];
@@ -294,9 +501,10 @@ static NSDictionary *loadPair(void){
 }
 - (void)returnMac {
     self.inWindows=NO;
-    if(!self.pair||self.paused||!self.session)return;
-    if(self.worker){
-        [self cancel];[self show:@"切换过快，已停止文字同步。请等就绪后切换" mark:@"!"];return;
+    if(!self.pair||self.paused)return;
+    if(!self.session)return;
+    if(self.worker||self.waitForLink||self.link.reply){
+        [self cancel];[self retryLink];[self show:@"切换过快，已停止文字同步。请等就绪后切换" mark:@"!"];return;
     }
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     NSInteger base=self.previous;
@@ -307,7 +515,7 @@ static NSDictionary *loadPair(void){
     q[@"Op"]=@"return";q[@"Session"]=self.session;
     self.session=nil;
     [self show:@"正在检查 Windows 新复制的文字" mark:@"…"];
-    [self invoke:q completion:^(NSDictionary *reply){
+    [self transfer:q completion:^(NSDictionary *reply){
         NSString *error=reply[@"Error"];
         if(error.length){[self show:error mark:@"!"];return;}
         NSString *text=reply[@"Text"];
@@ -316,6 +524,7 @@ static NSDictionary *loadPair(void){
         }
         NSPasteboard *pb=self.board;
         if(!installText(pb,base,text)){
+            [self health:@"Mac 有新内容或未允许写入"];
             [self show:@"Mac 有新内容或写入失败，未同步" mark:@"!"];return;
         }
         self.previous=pb.changeCount;

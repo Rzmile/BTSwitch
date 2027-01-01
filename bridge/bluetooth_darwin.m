@@ -3,13 +3,18 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-// The helper owns one RFCOMM channel per switch. Keep IOBluetooth on its main
+// The helper owns one reusable RFCOMM channel. Keep IOBluetooth on its main
 // run loop, entirely outside the process handling keyboard/mouse events.
 static IOBluetoothRFCOMMChannel *channel;
 static int sink=-1;
+extern void btLost(void);
 @interface TextChannel:NSObject<IOBluetoothRFCOMMChannelDelegate>
+@property(atomic) int opening;
 @end
 @implementation TextChannel
+-(void)rfcommChannelOpenComplete:(IOBluetoothRFCOMMChannel*)ch status:(IOReturn)err {
+    self.opening=err==kIOReturnSuccess?1:-1;
+}
 -(void)rfcommChannelData:(IOBluetoothRFCOMMChannel*)ch data:(void*)bytes length:(size_t)n {
     while(n){
         ssize_t k=write(sink,bytes,n);
@@ -17,7 +22,7 @@ static int sink=-1;
         bytes=(char*)bytes+k;n-=k;
     }
 }
--(void)rfcommChannelClosed:(IOBluetoothRFCOMMChannel*)ch {shutdown(sink,SHUT_WR);}
+-(void)rfcommChannelClosed:(IOBluetoothRFCOMMChannel*)ch {shutdown(sink,SHUT_WR);btLost();}
 @end
 static TextChannel *receiver;
 int btOpen(char *address,int port){
@@ -27,10 +32,21 @@ int btOpen(char *address,int port){
     int fds[2];
     if(socketpair(AF_UNIX,SOCK_STREAM,0,fds))return -2;
     sink=fds[1];
+    int yes=1;setsockopt(sink,SOL_SOCKET,SO_NOSIGPIPE,&yes,sizeof(yes));
     struct timeval timeout={20,0};
     setsockopt(sink,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof(timeout));
     receiver=[TextChannel new];
-    if([device openRFCOMMChannelSync:&channel withChannelID:port delegate:receiver]!=kIOReturnSuccess || !channel){
+    // The synchronous API timed out at ~3.1s on cold connections. Drive
+    // asynchronous establishment on the helper's main run loop instead.
+    IOReturn rc=[device openRFCOMMChannelAsync:&channel withChannelID:port delegate:receiver];
+    double deadline=NSProcessInfo.processInfo.systemUptime+9;
+    while(rc==kIOReturnSuccess&&channel&&!receiver.opening&&NSProcessInfo.processInfo.systemUptime<deadline){
+        @autoreleasepool {CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.15,true);}
+    }
+    if(rc!=kIOReturnSuccess||!channel||receiver.opening!=1||![channel isOpen]){
+        if(rc==kIOReturnSuccess&&channel){
+            [channel setDelegate:nil];[channel closeChannel];[channel release];channel=nil;
+        }
         [receiver release]; receiver=nil;
         close(fds[0]);close(fds[1]);sink=-1;
         return -3;

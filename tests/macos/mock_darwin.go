@@ -83,5 +83,9 @@ func mockServer(q request) {
 			st.baseline = cb.sequence()
 		}
 	}
+	if q.Live && q.Address != "legacy" {
+		_ = st.serve(tls.Server(conn, cfg), cb, cb.sequence(), func(string, bool, error) {})
+		return
+	}
 	_, _ = st.handle(tls.Server(conn, cfg), cb, cb.sequence())
 }

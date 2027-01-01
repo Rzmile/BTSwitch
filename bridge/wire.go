@@ -80,15 +80,20 @@ const protocol = "btswitch-text/1"
 
 type message struct {
 	Op, Session string
+	Keep        bool `json:",omitempty"`
 	Size        int
 }
 type request struct {
 	Address, Key, Op, Session, Text string
+	Live, Enroll                    bool
 	Port                            int
 }
 type result struct {
-	Text  string
-	Error string
+	Text   string
+	Error  string
+	Keep   bool   `json:",omitempty"`
+	NewKey string `json:",omitempty"`
+	Retry  bool   `json:",omitempty"`
 }
 
 func validateText(s string) error {
@@ -180,6 +185,10 @@ func (s *serverState) handle(c net.Conn, cb clipboard, atConnect uint32) (bool, 
 	if err != nil {
 		return false, err
 	}
+	return s.packet(c, cb, atConnect, m)
+}
+func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m message) (bool, error) {
+	var err error
 	reply := func(op string, n int) error { return writeMessage(c, message{Op: op, Size: n}) }
 	fail := func(reason string, e error) (bool, error) { _ = reply(reason, 0); return false, e }
 	if m.Op == "text-test" && m.Size == 0 && m.Session == "" {
@@ -307,4 +316,106 @@ func exchange(c net.Conn, q request) (result, error) {
 	}
 	_, e := expect("text-ok")
 	return res, e
+}
+
+// Negotiate reuse before ever handing a switch request to the transport.
+// v1.10.0 replies text-ok without Keep, then closes. Never replay a transfer.
+func startLink(c net.Conn) (bool, error) {
+	if err := writeMessage(c, message{Op: "text-test", Keep: true}); err != nil {
+		return false, err
+	}
+	m, err := readMessage(c)
+	if err != nil {
+		return false, err
+	}
+	if m.Op != "text-ok" || m.Session != "" || m.Size != 0 {
+		return false, errProtocol
+	}
+	return m.Keep, nil
+}
+
+// One authenticated pipe, one owner. An idle receiver blocks on the first
+// byte, with no timer and no clipboard access. Once a frame begins, limit it.
+func (s *serverState) serve(c net.Conn, cb clipboard, before uint32, report func(string, bool, error)) error {
+	live := false
+	for {
+		var first [1]byte
+		if live {
+			if _, err := io.ReadFull(c, first[:]); err != nil {
+				return err
+			}
+			before = cb.sequence()
+		}
+		timeout := time.AfterFunc(15*time.Second, func() { c.Close() })
+		var reader io.Reader = c
+		if live {
+			reader = io.MultiReader(bytes.NewReader(first[:]), c)
+		}
+		m, err := readMessage(reader)
+		if err != nil {
+			timeout.Stop()
+			return err
+		}
+		if !live && m == (message{Op: "text-test", Keep: true}) {
+			err = writeMessage(c, message{Op: "text-ok", Keep: true})
+			timeout.Stop()
+			if err != nil {
+				return err
+			}
+			report("linked", false, nil)
+			live = true
+			continue
+		}
+		sent, err := s.packet(c, cb, before, m)
+		timeout.Stop()
+		report(m.Op, sent, err)
+		if err != nil || !live {
+			return err
+		}
+	}
+}
+
+const joinHeader = "BTSWITCH-PAIR-1\n"
+
+func enrollClient(c net.Conn) (string, error) {
+	if _, err := io.WriteString(c, joinHeader); err != nil {
+		return "", err
+	}
+	var code [26]byte
+	if _, err := io.ReadFull(c, code[:]); err != nil {
+		return "", errors.New("Windows 未同意首次连接，已有配对请保留原设置")
+	}
+	if _, err := secureConfig(string(code[:]), false); err != nil {
+		return "", err
+	}
+	return string(code[:]), nil
+}
+
+type prefixConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c *prefixConn) Read(b []byte) (int, error) { return c.r.Read(b) }
+
+// Only on an authenticated, encrypted OS Bluetooth socket. Never send a
+// stored pairing code. Approval creates a fresh secret for this connection.
+func readHello(c net.Conn, approve func() bool) (net.Conn, string, error) {
+	var first [1]byte
+	if _, err := io.ReadFull(c, first[:]); err != nil {
+		return nil, "", err
+	}
+	if first[0] == 0x16 {
+		return &prefixConn{c, io.MultiReader(bytes.NewReader(first[:]), c)}, "", nil
+	}
+	if first[0] != joinHeader[0] {
+		return nil, "", errProtocol
+	}
+	tail := make([]byte, len(joinHeader)-1)
+	if _, err := io.ReadFull(c, tail); err != nil || string(tail) != joinHeader[1:] || !approve() {
+		return nil, "", errProtocol
+	}
+	code := newKey()
+	_, err := io.WriteString(c, code)
+	return c, code, err
 }

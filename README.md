@@ -1,8 +1,8 @@
 # BTSwitch
 
-**1.10.0 分支试用版** 增加[蓝牙文字剪贴板](#可选的蓝牙文字剪贴板)和松键后状态补发。Mac 请使用此分支构建的 1.10.0，稳定版 1.9.1 不含上述功能。
+**1.10.1 分支试用版** 增加[蓝牙文字剪贴板](#可选的蓝牙文字剪贴板)和松键后状态补发。Mac 请使用此分支构建的 1.10.1，稳定版 1.9.1 不含上述功能。
 
-[下载 Windows x64 免安装包](https://github.com/Rzmile/BTSwitch/raw/refs/heads/feature/bluetooth-clipboard/downloads/BTSwitch-1.10.0-Windows-x64.zip) · 拉取此分支后也可直接解压 `downloads/` 中的 ZIP，运行 `BTSwitch-Windows.exe`。此版未签名。
+[下载 Windows x64 免安装包](https://github.com/Rzmile/BTSwitch/raw/refs/heads/feature/bluetooth-clipboard/downloads/BTSwitch-1.10.1-Windows-x64.zip) · 拉取此分支后也可直接解压 `downloads/` 中的 ZIP，运行 `BTSwitch-Windows.exe`。此版未签名。
 
 [下载现有稳定版](https://github.com/Rzmile/BTSwitch/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
@@ -14,7 +14,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 | 组件 | 用途 |
 | --- | --- |
-| BTSwitch 1.10.0 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
+| BTSwitch 1.10.1 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
 | 键鼠开关 1.1 | 一键启动或完全退出两个程序 |
 | [BT Remote（App Store）](https://apps.apple.com/app/id6778921831) | 另行安装。通过蓝牙 HID 向目标设备发送输入，只用键鼠时 Windows 不需要伴侣应用 |
 
@@ -23,7 +23,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 > 两款辅助应用使用本地签名，未经过 Apple 公证。请从本仓库下载。也可以[从源码构建](#从源码重建)。应用会使用权限操作其他程序和处理鼠标输入，授权前请核实来源。
 
 1. **安装依赖**。下载商店版 BT Remote，确认应用在 `/Applications/BTRemote.app`。这份代码配合 0.0.4 的英文界面开发。若界面名称或布局变化，先确认 Setup 和 Direct Input 仍可用。
-2. **安装工具**。解压本地的 `BTSwitch-1.10.0-macOS.zip`。已有旧版时，先切回 Mac 并退出旧版。可先在独立的解压目录打开新版 BTSwitch.app 试用。新机安装时，把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
+2. **安装工具**。解压本地的 `BTSwitch-1.10.1-macOS.zip`。已有旧版时，先切回 Mac 并退出旧版。可先在独立的解压目录打开新版 BTSwitch.app 试用。新机安装时，把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
 3. **配对**。先打开 BT Remote，允许蓝牙及所需的辅助功能，在 Setup 选 Low Energy，按需点 Start Advertising。在 Windows 的「设置 → 蓝牙和设备 → 添加设备 → 蓝牙」中选择这台 Mac 对应的设备。如有配对码，请核对一致再确认。
 4. **确认接收端**。在 BT Remote 的 Setup 中通过设备信息按钮把已核实的目标别名改成 **`Windows`**（区分大小写），仅勾选它。保持 Direct Input 关闭，停留在 Setup。不要根据列表顺序猜测 [Unknown] 的身份。
 5. **首次授权**。打开 BTSwitch，在 macOS「隐私与安全性」按提示授权操作 BT Remote。要使用鼠标合并，点菜单栏「检查鼠标合并权限」。部分系统将相关选项列在「系统与 App 保护覆盖」。权限可能允许控制整台 Mac 和访问其他应用数据，只给已核实的程序授权。若不授权鼠标合并，将保留原速。
@@ -33,12 +33,12 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 ## 可选的蓝牙文字剪贴板
 
-文字同步默认关闭。只用键鼠时，继续按原方式使用，Windows 不需要运行额外程序。若要让新复制的文字随切换一起过去，请使用配套的 Windows x64 便携接收端，无需管理员权限或安装运行库。
+首次同意前不传文字。只用键鼠时，继续按原方式使用，Windows 不需要运行额外程序。若要让新复制的文字随切换一起过去，请使用配套的 Windows x64 便携接收端，无需管理员权限或安装运行库。
 
 1. **配对电脑**。保留原来的 BT Remote 键鼠配对，再确认 Mac 和 Windows 在系统蓝牙中已配对，并能建立经典蓝牙 RFCOMM 连接。低功耗键鼠能用不代表文字通道可用。
-2. **打开接收端**。Windows 10/11 x64 解压 `BTSwitch-1.10.0-Windows-x64.zip`，运行 `BTSwitch-Windows.exe`。记下蓝牙通道和 26 位配对码。可最小化窗口，输入 P 再回车可查看配对码。输入 M 再回车可按需查看进程工作集、峰值、私有提交和句柄数。
-3. **启用文字同步**。Mac 菜单栏 **⇄ → 配对文字剪贴板…**，核对电脑、通道和配对码。选“验证并启用”。初次验证不读取正文。只配对自己的电脑，切勿分享配对码或控制台截图。
-4. **测实际速度**。点击 **测试文字连接（不传内容）**，重新打开菜单查看建链和验证耗时。正常同步后，“最近同步”显示两个方向各自最近一次成功的毫秒数，仅存在内存中。
+2. **启动两端**。Windows 10/11 x64 先关闭旧窗口，解压 `BTSwitch-1.10.1-Windows-x64.zip` 并运行 `BTSwitch-Windows.exe`，然后打开 Mac 版。保留 1.10.0 配对记录的用户会自动连接。窗口可最小化，M 回车显示内存。
+3. **首次连接**。Mac 会在系统已配对的电脑里查找接收端。发现唯一一台后，核对两端提示并同意，无需抄通道和配对码。若未发现，点“自动查找 Windows 文字接收端”。多台候选、系统未发布服务或只有一端保留旧记录时，用“备用 · 手动配对文字剪贴板…”并在 Windows 输入 P 回车查看备用码。请勿分享配对码或截图。
+4. **查看连接**。看到“文字剪贴板 · 已连接”后再复制。菜单中的“测试文字连接（不传内容）”检查当前链路，“最近同步”显示两个方向最近一次成功的耗时。中断后自动重试，超过次数后在下次切换或点测试时重连。只验证连接时不会读取文字。
 
 | 方向 | 复制 | 切换 | 粘贴 |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 隐私方面，未标记的密码、令牌或验证码仍可能发送。处理敏感内容前请在 Mac 菜单暂停文字同步。恢复后重新复制，暂停期间的内容不会补发。选择“关闭文字同步并忘记配对”可只保留键鼠功能。
 
-文字通过经典蓝牙和双向认证的 TLS 1.3 传输，无需校园网互通、热点或云服务器。Mac 把配对配置放在钥匙串中，Windows 使用当前用户的 DPAPI。应用不记录文字历史、不向网盘写入剪贴板内容。Mac 仅在传输或测试连接时启动助手，退出未完成前不会再启动第二个。Windows 窗口等待蓝牙连接，不做剪贴板轮询，日常同步只刷新一行状态。其他剪贴板软件仍可能读取系统中的文字。
+文字通过经典蓝牙和双向认证的 TLS 1.3 传输，无需校园网互通、热点或云服务器。Mac 把配对配置放在钥匙串中，Windows 使用当前用户的 DPAPI。应用不记录文字历史、不向网盘写入剪贴板内容。1.10.1 两端复用同一条加密连接，Mac 保持一个文字助手，暂停或退出时断开。首次自动配对在系统已认证并加密的蓝牙通道上经确认生成全新凭据，已保存的密钥不会下发。Windows 窗口等待蓝牙连接，不做剪贴板轮询，日常同步只刷新一行状态。其他剪贴板软件仍可能读取系统中的文字。
 
 本地测试覆盖独立 Mac 剪贴板、模拟 Windows、并发复制、快速切换、异常会话和限速通道。仍待两台电脑实际验证 Windows 系统剪贴板、蓝牙配对和键鼠并发。参见[仿真记录和测试步骤](docs/text-clipboard.md)。
 

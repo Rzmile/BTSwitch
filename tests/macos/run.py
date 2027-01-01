@@ -29,6 +29,7 @@ def prepare(directory):
         "LSUIElement": True,
     }))
 
+    shutil.copyfile(SOURCE / "src/TextLink.h", src / "TextLink.h")
     header = (SOURCE / "src/ClipboardBridge.h").read_text()
     if header.count("NSPasteboard.generalPasteboard") != 1:
         raise RuntimeError("Review pasteboard isolation after ClipboardBridge changes")

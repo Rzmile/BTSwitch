@@ -673,7 +673,7 @@ static NSString *rateName(NSInteger hz) {
     }
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 650*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[self checkStartup];});
     if(!permitted(NO)){
-        [self permission:nil];
+        status(@"等待辅助功能授权");[self permission:nil];
         [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:YES block:^(NSTimer *timer){
             if(permitted(NO)){[timer invalidate];[self check:nil];}
         }];
@@ -684,7 +684,7 @@ static NSString *rateName(NSInteger hz) {
     return NO;
 }
 - (void)applicationWillTerminate:(NSNotification*)n {
-    [self.clipboard cancel];
+    [self.clipboard stopLink];[self.clipboard cancel];
     BOOL wasActive=self.watch!=nil;
     [self stopWatching];
     [self.focus orderOut:nil];

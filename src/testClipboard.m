@@ -13,8 +13,11 @@ static void put(NSPasteboard *p,NSString *text,NSString *other){
 @property(strong) NSMutableArray *calls;
 @property(copy) NSString *response,*mark;
 @property BOOL simulateRace;
+@property BOOL attempted;
 @end
 @implementation TestSwitch
+- (NSDictionary *)storedPair {assert(!NSThread.isMainThread);return nil;}
+- (void)connectKnown {self.attempted=YES;}
 - (NSPasteboard*)board { return self.mockBoard; }
 - (void)show:(NSString*)msg mark:(NSString*)mark {self.mark=mark;}
 - (void)invoke:(NSDictionary*)request completion:(void(^)(NSDictionary*))done {
@@ -84,6 +87,13 @@ int main(void){@autoreleasepool{
     assert(!b.calls.lastObject[@"Text"]);
     [b cancel];[b returnMac];assert(b.calls.count==calls+1);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairPaused"];
+    TestSwitch *deferred=[TestSwitch new];
+    [deferred restorePair];assert(deferred.loading&&!deferred.configuring);
+    NSDate *until=[NSDate dateWithTimeIntervalSinceNow:2];
+    while(deferred.loading&&until.timeIntervalSinceNow>0)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.005]];
+    assert(!deferred.loading&&!deferred.pair&&!deferred.attempted);
+    puts("PASS Keychain off main thread, refusal leaves switching available");
     [pb releaseGlobally];
     puts("PASS isolated Mac clipboard, URL, Unicode, mixed formats, privacy, pause, stale data, newer copy and echo guards");
 }return 0;}

@@ -14,9 +14,9 @@ static NSPasteboard *simBoard;
 @end
 static void waitDone(Sim *b) {
     NSDate *stop=[NSDate dateWithTimeIntervalSinceNow:20];
-    while (b.worker && stop.timeIntervalSinceNow>0)
+    while ((b.worker || b.link.reply || b.waitForLink) && stop.timeIntervalSinceNow>0)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.002]];
-    assert(!b.worker);
+    assert(!b.worker && !b.link.reply && !b.waitForLink);
 }
 static void put(NSString *s) {
     [simBoard clearContents];assert([simBoard setString:s forType:NSPasteboardTypeString]);
@@ -142,6 +142,30 @@ int main(void){
             benchmark(key);
             [simBoard releaseGlobally];
             return 0;
+        }
+        for(NSString *mode in @[@"normal",@"legacy",@"limit"]){
+            Sim *client=[Sim new];
+            client.link=[TextLink new];client.previous=simBoard.changeCount;
+            client.pair=@{@"Address":mode,@"Port":@27,@"Key":key};
+            [client connectKnown];waitDone(client);
+            if([mode isEqual:@"legacy"]){assert(!client.link.ready&&client.legacy);continue;}
+            assert(client.link.ready&&!client.legacy);
+            NSTask *only=client.link.task;
+            BOOL full=[mode isEqual:@"limit"];
+            int n=full?3:500;
+            NSString *out=full?[@"" stringByPaddingToLength:65536 withString:@"\n" startingAtIndex:0]:@"你好 Windows 🧑‍💻\nhttps://example.invalid/a?x=1&y=2\n\tprint(\"<test>\")\n";
+            NSString *back=full?[@"" stringByPaddingToLength:65536 withString:@"w" startingAtIndex:0]:@"你好 Mac 🍊\n  next();\n";
+            for(int k=0;k<n;k++){@autoreleasepool{
+                put(out);[client enterWindows];waitDone(client);
+                assert([client.last isEqual:@"✓"]&&client.link.task==only);
+                [client returnMac];waitDone(client);
+                assert([client.last isEqual:@"✓"]&&client.link.task==only);
+                assert([[simBoard stringForType:NSPasteboardTypeString] isEqual:back]);
+            }}
+            printf("PASS %d switches on one %s link, helper %.2f MiB\n",2*n,mode.UTF8String,footprint(only.processIdentifier)/1048576.0);fflush(stdout);
+            [client togglePause:nil];
+            [only waitUntilExit];assert(!client.link.task&&!client.link.ready);
+            [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairPaused"];
         }
         for(NSString *which in @[@"normal",@"limit",@"unchanged",@"race",@"cancel"]){
             Sim *client=[Sim new];

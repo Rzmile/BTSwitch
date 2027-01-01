@@ -11,6 +11,7 @@ void btLoop(void);
 */
 import "C"
 import (
+	"bufio"
 	"crypto/tls"
 	"encoding/json"
 	"errors"
@@ -36,25 +37,85 @@ func (c channel) Write(b []byte) (int, error) {
 	}
 	return n, nil
 }
+
+var lost = make(chan struct{}, 1)
+
+//export btLost
+func btLost() {
+	select {
+	case lost <- struct{}{}:
+	default:
+	}
+}
+
+func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error) {
+	out := json.NewEncoder(os.Stdout)
+	if err := out.Encode(ready); err != nil {
+		return result{}, err
+	}
+	commands := make(chan request)
+	go func() {
+		defer close(commands)
+		for input.Scan() {
+			var q request
+			if json.Unmarshal(input.Bytes(), &q) != nil || q.Live || q.Enroll {
+				return
+			}
+			commands <- q
+		}
+	}()
+	for {
+		select {
+		case <-lost:
+			return result{}, io.EOF
+		case q, ok := <-commands:
+			if !ok {
+				return result{}, io.EOF
+			}
+			limit := time.AfterFunc(14*time.Second, func() { os.Exit(2) })
+			res, err := exchange(conn, q)
+			limit.Stop()
+			if err != nil {
+				return result{}, err
+			}
+			res.Keep = true
+			if err = out.Encode(res); err != nil {
+				return result{}, err
+			}
+		}
+	}
+}
+
 func run() (result, error) {
 	var q request
 	var res result
-	if e := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20)).Decode(&q); e != nil {
-		return res, e
+	input := bufio.NewScanner(os.Stdin)
+	input.Buffer(nil, 1<<20)
+	if !input.Scan() || json.Unmarshal(input.Bytes(), &q) != nil {
+		return res, errProtocol
 	}
-	if q.Op != "test" && q.Op != "enter" && q.Op != "return" {
-		return res, errors.New("未知操作")
+	if q.Op != "test" && q.Op != "enter" && q.Op != "return" || q.Live && q.Op != "test" ||
+		q.Enroll && (!q.Live || q.Key != "") || q.Op == "test" && (q.Text != "" || q.Session != "") {
+		return res, errProtocol
 	}
-	cfg, e := secureConfig(q.Key, false)
-	if e != nil {
-		return res, e
+	var cfg *tls.Config
+	var e error
+	if !q.Enroll {
+		cfg, e = secureConfig(q.Key, false)
+		if e != nil {
+			return res, e
+		}
 	}
 	addr := C.CString(q.Address)
 	defer C.free(unsafe.Pointer(addr))
 	timeout := time.AfterFunc(15*time.Second, func() { os.Exit(2) })
 	fd := C.btOpen(addr, C.int(q.Port))
 	if fd < 0 {
-		return res, errors.New("无法连接经典蓝牙，请检查系统配对、通道和 Windows 接收端")
+		if fd == -1 {
+			return res, errors.New("请在系统蓝牙设置里配对这两台电脑")
+		}
+		res.Retry = true
+		return res, errors.New("文字通道未连上 · 请打开 Windows 接收端")
 	}
 	f := os.NewFile(uintptr(fd), "rfcomm")
 	raw, e := net.FileConn(f)
@@ -67,13 +128,39 @@ func run() (result, error) {
 	go func() {
 		defer close(done)
 		defer C.btStop()
-		tlsConn := tls.Client(channel{raw}, cfg)
+		pipe := channel{raw}
+		if q.Enroll {
+			timeout.Reset(48 * time.Second)
+			q.Key, e = enrollClient(pipe)
+			if e != nil {
+				return
+			}
+			cfg, e = secureConfig(q.Key, false)
+			if e != nil {
+				return
+			}
+		}
+		tlsConn := tls.Client(pipe, cfg)
 		if e = tlsConn.Handshake(); e != nil || tlsConn.ConnectionState().NegotiatedProtocol != protocol {
 			e = errors.New("蓝牙验证失败，请检查两端配对码")
 			return
 		}
 		timeout.Reset(12 * time.Second)
-		res, e = exchange(tlsConn, q)
+		if !q.Live {
+			res, e = exchange(tlsConn, q)
+			return
+		}
+		res.Keep, e = startLink(tlsConn)
+		if e != nil {
+			return
+		}
+		if q.Enroll {
+			res.NewKey = q.Key
+		}
+		if res.Keep {
+			timeout.Stop()
+			res, e = liveLoop(tlsConn, input, res)
+		}
 	}()
 	C.btLoop()
 	<-done
@@ -83,7 +170,12 @@ func run() (result, error) {
 func main() {
 	res, e := run()
 	if e != nil {
-		res.Error = e.Error()
+		if errors.Is(e, io.EOF) || errors.Is(e, io.ErrUnexpectedEOF) || errors.Is(e, io.ErrShortWrite) {
+			res.Error = "文字连接已断开"
+			res.Retry = true
+		} else {
+			res.Error = e.Error()
+		}
 	}
 	json.NewEncoder(os.Stdout).Encode(res)
 }

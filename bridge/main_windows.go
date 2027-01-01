@@ -312,18 +312,37 @@ func loadKey() (string, bool, error) {
 	path := filepath.Join(dir, "text-pair.dpapi")
 	data, e := os.ReadFile(path)
 	if os.IsNotExist(e) {
-		k := newKey()
-		data, e = protect([]byte(k), true)
-		if e != nil {
-			return "", false, e
-		}
-		return k, true, os.WriteFile(path, data, 0600)
+		return newKey(), true, nil
 	}
 	if e != nil {
 		return "", false, e
 	}
 	b, e := protect(data, false)
 	return string(b), false, e
+}
+
+func rememberKey(key string) error {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return err
+	}
+	data, err := protect([]byte(key), true)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "BTSwitch", "text-pair.dpapi")
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		os.Remove(path)
+	}
+	return err
 }
 
 // PROCESS_MEMORY_COUNTERS_EX. Query our own process on request only.
@@ -392,12 +411,22 @@ func run() error {
 	if e != nil {
 		return e
 	}
-	fmt.Printf("BTSwitch 1.10.0  |  文字剪贴板  |  经典蓝牙通道 %d\n", port)
-	show := func() { fmt.Printf("\n配对码（请勿分享） %s\n", key) }
-	if first {
-		show()
+	if !advertise(fd) {
+		fmt.Println("系统未发布蓝牙服务。已配对的 Mac 仍可直接连接。")
 	}
-	fmt.Println("Mac 菜单栏 ⇄ → 配对文字剪贴板，选择本机，填写通道和配对码。\n输入 P 查看配对码，M 查看内存和句柄，按回车确认。窗口可最小化，关闭即停止。\n只在切换时同步新文字，未标记的敏感文字也可能发送。请只配对自己的电脑。")
+	fmt.Printf("BTSwitch 1.10.1  |  正在等待 Mac · 蓝牙通道 %d\n", port)
+	var keyLock sync.Mutex
+	show := func() {
+		keyLock.Lock()
+		defer keyLock.Unlock()
+		fmt.Printf("\n备用配对码（请勿分享） %s\n", key)
+	}
+	if first {
+		fmt.Println("首次请保持两台电脑的系统蓝牙配对，启动 Mac 端并确认设备。无需输入配对码。")
+	} else {
+		fmt.Println("已保存配对，等待 Mac 自动连接。")
+	}
+	fmt.Println("窗口可最小化。P 回车查看备用码，M 回车查看内存。切换时同步新文字，请留意密码和验证码。")
 	go func() {
 		in := bufio.NewScanner(os.Stdin)
 		for in.Scan() {
@@ -412,45 +441,82 @@ func run() error {
 	status := consoleStatus()
 	state := serverState{}
 	for {
-		client, _, _ := acceptSocket.Call(fd, 0, 0)
+		var peer [30]byte
+		n := int32(len(peer))
+		client, _, _ := acceptSocket.Call(fd, uintptr(unsafe.Pointer(&peer)), uintptr(unsafe.Pointer(&n)))
 		if client == ^uintptr(0) {
 			return errors.New("蓝牙连接中断，请重启接收端")
 		}
-		socketOption(client, 0xffff, 0x1006, 30000)
-		socketOption(client, 0xffff, 0x1005, 30000)
 		conn := &serial{fd: client}
 		before := winClip{}.sequence()
 		watchdog := time.AfterFunc(15*time.Second, func() { conn.Close() })
-		link := tls.Server(conn, cfg)
-		err := link.Handshake()
-		if !watchdog.Stop() || err != nil || link.ConnectionState().NegotiatedProtocol != protocol {
+		raw, fresh, err := readHello(conn, func() bool {
+			if !first || n != 30 {
+				return false
+			}
+			watchdog.Reset(48 * time.Second)
+			return approveMac(peer)
+		})
+		selected := cfg
+		if err == nil && fresh != "" {
+			selected, err = secureConfig(fresh, true)
+		}
+		if err != nil {
+			watchdog.Stop()
 			conn.Close()
-			status("配对验证失败，请检查配对码。")
+			status("未能建立新配对。已有配对请使用原设备。")
 			continue
 		}
-		limit := time.AfterFunc(12*time.Second, func() { conn.Close() })
-		prev := state.session
-		sent, err := state.handle(link, winClip{}, before)
-		limit.Stop()
-		conn.Close()
-		switch {
-		case err != nil:
-			switch err {
-			case errChanged, errStale, errTooLarge, errUnavailable, errProtocol:
-				status("未同步 · " + err.Error())
-			default:
-				status("未同步，请检查蓝牙和两端版本后重新复制。")
+		link := tls.Server(raw, selected)
+		err = link.Handshake()
+		if !watchdog.Stop() || err != nil || link.ConnectionState().NegotiatedProtocol != protocol {
+			conn.Close()
+			status("配对验证失败，请检查两端的配对记录。")
+			continue
+		}
+		if first {
+			if fresh == "" {
+				fresh = key
 			}
-		case sent && state.session != "":
-			status("✓ 文字已就绪，请按 Ctrl+V。")
-		case sent:
-			status("✓ 文字已发送，请等 Mac 显示 ⇄✓。")
-		case prev == state.session:
-			status("✓ 文字版配对验证通过。")
-		case state.session != "":
-			status("已切到 Windows，可以复制文字。")
-		default:
-			status("没有可回传的新文字。")
+			if err = rememberKey(fresh); err != nil {
+				conn.Close()
+				return err
+			}
+			keyLock.Lock()
+			key = fresh
+			keyLock.Unlock()
+			cfg = selected
+			first = false
+		}
+		live := false
+		err = state.serve(link, winClip{}, before, func(op string, sent bool, err error) {
+			if err != nil {
+				status("本次未同步，请查看 Mac 的提示。")
+				return
+			}
+			switch op {
+			case "linked":
+				live = true
+				status("✓ Mac 已连接，复制文字后切换即可。")
+			case "text-test":
+				status("✓ 文字连接正常。")
+			case "text-enter":
+				if sent {
+					status("✓ 文字已就绪，请按 Ctrl+V。")
+				} else {
+					status("已切到 Windows，可以复制文字。")
+				}
+			case "text-return":
+				if sent {
+					status("✓ 文字已发送，请等 Mac 显示 ⇄✓。")
+				} else {
+					status("没有可回传的新文字。")
+				}
+			}
+		})
+		conn.Close()
+		if live && (err == io.EOF || err == io.ErrUnexpectedEOF) {
+			status("连接已断开，等待 Mac 自动重连。")
 		}
 	}
 }
