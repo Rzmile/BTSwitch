@@ -1,20 +1,35 @@
 #!/bin/bash
-# 只打包两款自制应用及换机材料。排除开发目录、签名凭据、用户偏好和设备数据。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 bash build.sh
 out=$(cat build/last-success)
 version=$(plutil -extract CFBundleShortVersionString raw src/Info.plist)
-name="BTSwitch-$version-macOS"
-dest="$out/$name"
-mkdir -p dist "$dest"
-for app in BTSwitch.app 键鼠开关.app; do
-    ditto "$out/$app" "$dest/$app"
+name="BTSwitch-$version"
+mac="$name-macOS"
+win="$name-Windows-x64"
+mkdir -p dist
+stage=$(mktemp -d "$PWD/build/.package.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$stage/$mac" "$stage/$win"
+for app in "BTSwitch.app" 键鼠开关.app; do
+    ditto "$out/$app" "$stage/$mac/$app"
 done
-cp 安装.command 键鼠开关.command LICENSE CONTRIBUTING.md README.en.md "$dest/"
-# 二进制包不含源码，把源码相对链接替换为同一版本的 GitHub 链接。
-sed -E "s#\]\((src/[^)]*|control/[^)]*)\)#](https://github.com/Rzmile/BTSwitch/blob/v$version/\1)#g" README.md > "$dest/README.md"
-cp src/使用说明.txt "$dest/"
-ditto -c -k --norsrc --keepParent "$dest" "dist/$name.zip"
-(cd dist && shasum -a 256 "$name.zip" > "$name.zip.sha256")
-echo "换机包 dist/$name.zip"
+cp 安装.command 键鼠开关.command "$stage/$mac/"
+cp "$out/BTSwitch-Windows.exe" "$stage/$win/"
+for package in "$mac" "$win"; do
+    cp README.en.md LICENSE NOTICE.md CONTRIBUTING.md "$stage/$package/"
+    mkdir "$stage/$package/docs"
+    cp docs/text-clipboard.md "$stage/$package/docs/"
+    guide="使用说明.txt"
+    if [[ "$package" == "$win" ]]; then guide="Start-Here.txt"; fi
+    cp src/使用说明.txt "$stage/$package/$guide"
+    sed -E "s#\]\(src/使用说明.txt\)#]($guide)#g; s#\]\(((src|control|bridge)/[^)]*)\)#]#g" README.md > "$stage/$package/README.md"
+done
+ditto -c -k --norsrc --keepParent "$stage/$mac" "$stage/$mac.zip"
+(
+    cd "$stage"
+    /usr/bin/zip -q -r "$win.zip" "$win"
+    shasum -a 256 "$mac.zip" "$win.zip" > "$name-SHA256.txt"
+)
+mv -f "$stage/$mac.zip" "$stage/$win.zip" "$stage/$name-SHA256.txt" dist/

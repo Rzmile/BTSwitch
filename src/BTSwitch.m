@@ -4,6 +4,7 @@
 #include "Guard.h"
 #include "WinMotion.h"
 #include "Rules.h"
+#import "ClipboardBridge.h"
 #include <dlfcn.h>
 // 优先查询操作 BT Remote 的权限。鼠标事件处理另用 CGPreflightPostEventAccess 检查。
 static BOOL permitted(BOOL ask){
@@ -226,6 +227,7 @@ static NSString *rateName(NSInteger hz) {
     int prompts,setupRetries;
     double startedAt;
 }
+@property(strong) ClipboardBridge *clipboard;
 @property(strong) NSTimer *watch;
 @property(strong) FocusWindow *focus;
 @property(strong) NSRunningApplication *previous;
@@ -242,7 +244,7 @@ static NSString *rateName(NSInteger hz) {
 }
 - (void)showHelp:(id)sender{
     NSAlert *alert=[NSAlert new];alert.messageText=@"BTSwitch  ·  ⌃ + ⌥";
-    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 125、167、200、250 Hz 或不限频。默认 167 Hz，下一次切到 Windows 时生效。Mac 本地不变，不保存按键或指针位置，不联网。";
+    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 125、167、200、250 Hz 或不限频。默认 167 Hz，下一次切到 Windows 时生效。配对文字剪贴板后，复制新文字再切换。Win✓ 时在 Windows 按 Ctrl+V，⇄✓ 时在 Mac 按 ⌘V。仅同步纯文字，文件和图片跳过。复制密码前请暂停文字同步。";
     [NSApp activateIgnoringOtherApps:YES];[alert runModal];
 }
 // 监听修饰键变化。切回 Mac 由 BT Remote 处理，避免在松键时重复触发。
@@ -394,10 +396,12 @@ static NSString *rateName(NSInteger hz) {
     BOOL used=motion.tap!=NULL;
     [self stopWatching];
     [self restoreFocus:app];
+    if(app.terminated)[self.clipboard cancel];else [self.clipboard returnMac];
     [self finish:used?@"已返回 Mac · 鼠标合并已停止":@"已返回 Mac" issue:NO];
 }
 - (void)abortCapture:(NSRunningApplication*)app reason:(NSString*)reason {
     pending=YES;
+    [self.clipboard cancel];
     [self stopWatching];
     Screen *now=scan(app);
     // Do not toggle an already released or ambiguous switch.
@@ -412,6 +416,7 @@ static NSString *rateName(NSInteger hz) {
 - (void)watchCapture:(NSRunningApplication*)app page:(Screen*)initial {
     self->chord=(Chord){0};
     self.item.button.title=@"Win";
+    [self.clipboard enterWindows];
     __block id toggle=initial.toggle;
     __block unsigned cycle=0;
     __block BOOL peerOK=YES;
@@ -445,7 +450,7 @@ static NSString *rateName(NSInteger hz) {
         BOOL moved=fabs(pos.x-anchor.x)>1 || fabs(pos.y-anchor.y)>1;
         switch(guardPlan(on,[a ownsFocus:app],moved,peerOK)){
             case Active:break;
-            case Released:[a returnToMac:app];break;
+            case Released:if(!peerOK)[a.clipboard cancel];[a returnToMac:app];break;
             case ReleaseForPointer:[a abortCapture:app reason:@"Mac 指针未锁定，已停止转发"];break;
             case ReleaseForFocus:[a abortCapture:app reason:@"前台应用已变化，已停止转发"];break;
             case ReleaseForPeer:[a abortCapture:app reason:@"已选设备变化，已停止转发"];break;
@@ -545,7 +550,7 @@ static NSString *rateName(NSInteger hz) {
 }
 // 一次完整的快捷键只发起一次切换。先确认接收端，再把焦点从当前应用转走。
 - (void)trigger:(uint32_t)serial {
-    if(self.watch)return;
+    if(self.watch || self.clipboard.configuring)return;
     if([self.item.button.title isEqual:@"Win ?"] && !scan(remote()) && declineStartupPrompt(remote())){
         ++prompts;startupBudget=6;setupRetries=0;startedAt=NSProcessInfo.processInfo.systemUptime;
         [self note:@"已拒绝自动转发，正在核对 Windows"];
@@ -623,7 +628,12 @@ static NSString *rateName(NSInteger hz) {
 - (void)menuWillOpen:(NSMenu*)menu{[self check:nil];}
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
 
-    self.item=[NSStatusBar.systemStatusBar statusItemWithLength:47];
+    if([NSRunningApplication runningApplicationsWithBundleIdentifier:NSBundle.mainBundle.bundleIdentifier].count>1){
+        NSAlert *notice=[NSAlert new];notice.messageText=@"已有键鼠切换程序正在运行";
+        notice.informativeText=@"请先返回 Mac，退出正在运行的 BTSwitch，再启动本应用。";
+        [notice runModal];[NSApp terminate:nil];return;
+    }
+    self.item=[NSStatusBar.systemStatusBar statusItemWithLength:60];
     self.item.button.title=@"⇄";self.item.button.accessibilityLabel=@"BTSwitch";
     NSMenu *menu=[NSMenu new];menu.delegate=self;
     self.state=[menu addItemWithTitle:@"BTSwitch  ·  ⌃⌥" action:nil keyEquivalent:@""];
@@ -632,6 +642,8 @@ static NSString *rateName(NSInteger hz) {
     quiet.target=self;
     quiet.state=[NSUserDefaults.standardUserDefaults boolForKey:@"ShowRemoteWindow"]?NSControlStateValueOff:NSControlStateValueOn;
     [self addRates:menu];
+    self.clipboard=[ClipboardBridge new];[self.clipboard attach:menu status:self.item];
+    [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"检查鼠标合并权限" action:@selector(requestMotion:) keyEquivalent:@""].target=self;
     [menu addItemWithTitle:@"检查连接（不切换）" action:@selector(check:) keyEquivalent:@""].target=self;
     [menu addItemWithTitle:@"检查辅助功能权限" action:@selector(permission:) keyEquivalent:@""].target=self;
@@ -657,6 +669,7 @@ static NSString *rateName(NSInteger hz) {
     return NO;
 }
 - (void)applicationWillTerminate:(NSNotification*)n {
+    [self.clipboard cancel];
     BOOL wasActive=self.watch!=nil;
     [self stopWatching];
     [self.focus orderOut:nil];

@@ -1,6 +1,8 @@
 # BTSwitch
 
-[下载 macOS 版](https://github.com/Rzmile/BTSwitch/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
+**1.10.0 本地试用版** 在已有键鼠切换上增加[可选的文字同步](#可选的蓝牙文字剪贴板)。试用包从本地构建，公开的 1.9.1 稳定版不包含这项功能。
+
+[下载现有稳定版](https://github.com/Rzmile/BTSwitch/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
 A macOS menu bar companion for BT Remote. Press **Control + Option** to switch your Mac keyboard and pointer between macOS and Windows over Bluetooth.
 
@@ -10,22 +12,44 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 | 组件 | 用途 |
 | --- | --- |
-| BTSwitch 1.9.1 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
+| BTSwitch 1.10.0 | 菜单栏快捷键、无窗口切换、接收端检查和鼠标位移合并 |
 | 键鼠开关 1.1 | 一键启动或完全退出两个程序 |
-| [BT Remote（App Store）](https://apps.apple.com/app/id6778921831) | 另行安装。通过蓝牙 HID 向目标设备发送输入，Windows 端无需安装软件 |
+| [BT Remote（App Store）](https://apps.apple.com/app/id6778921831) | 另行安装。通过蓝牙 HID 向目标设备发送输入，只用键鼠时 Windows 不需要伴侣应用 |
 
 ## 第一次使用
 
 > 两款辅助应用使用本地签名，未经过 Apple 公证。请从本仓库下载。也可以[从源码构建](#从源码重建)。应用会使用权限操作其他程序和处理鼠标输入，授权前请核实来源。
 
 1. **安装依赖**。下载商店版 BT Remote，确认应用在 `/Applications/BTRemote.app`。这份代码配合 0.0.4 的英文界面开发。若界面名称或布局变化，先确认 Setup 和 Direct Input 仍可用。
-2. **安装工具**。打开 [Releases](https://github.com/Rzmile/BTSwitch/releases/latest)，在 Assets 下载 `BTSwitch-1.9.1-macOS.zip` 并解压。把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
+2. **安装工具**。解压本地的 `BTSwitch-1.10.0-macOS.zip`。已有旧版时，先切回 Mac 并退出旧版。可先在独立的解压目录打开新版 BTSwitch.app 试用。新机安装时，把 BTSwitch 和「键鼠开关」拖到「应用程序」，或双击包内的 `安装.command`，两种方法选一种。安装脚本遇到同名应用会停下。请勿从压缩包里直接运行应用。
 3. **配对**。先打开 BT Remote，允许蓝牙及所需的辅助功能，在 Setup 选 Low Energy，按需点 Start Advertising。在 Windows 的「设置 → 蓝牙和设备 → 添加设备 → 蓝牙」中选择这台 Mac 对应的设备。如有配对码，请核对一致再确认。
 4. **确认接收端**。在 BT Remote 的 Setup 中通过设备信息按钮把已核实的目标别名改成 **`Windows`**（区分大小写），仅勾选它。保持 Direct Input 关闭，停留在 Setup。不要根据列表顺序猜测 [Unknown] 的身份。
 5. **首次授权**。打开 BTSwitch，在 macOS「隐私与安全性」按提示授权操作 BT Remote。要使用鼠标合并，点菜单栏「检查鼠标合并权限」。部分系统将相关选项列在「系统与 App 保护覆盖」。权限可能允许控制整台 Mac 和访问其他应用数据，只给已核实的程序授权。若不授权鼠标合并，将保留原速。
 6. **验收**。看到 ⇄ 后按下并松开 ⌃⌥，等菜单栏显示 Win，再在 Windows 空白记事本用无敏感内容试打、移动、滚动。再次按 ⌃⌥，确认 Mac 恢复控制。
 
-换机要重新配对、核对设备和授权。仓库不保存系统授权、蓝牙密钥、配对记录、账户数据或快捷指令数据库。蓝牙方案只共享输入，不同步剪贴板。
+换机要重新配对、核对设备和授权。仓库不保存系统授权、蓝牙密钥、配对记录、账户数据或快捷指令数据库。文字剪贴板需单独验证并启用。
+
+## 可选的蓝牙文字剪贴板
+
+文字同步默认关闭。只用键鼠时，继续按原方式使用，Windows 不需要运行额外程序。若要让新复制的文字随切换一起过去，请使用配套的 Windows x64 便携接收端，无需管理员权限或安装运行库。
+
+1. **配对电脑**。保留原来的 BT Remote 键鼠配对，再确认 Mac 和 Windows 在系统蓝牙中已配对，并能建立经典蓝牙 RFCOMM 连接。低功耗键鼠能用不代表文字通道可用。
+2. **打开接收端**。Windows 10/11 x64 解压 `BTSwitch-1.10.0-Windows-x64.zip`，运行 `BTSwitch-Windows.exe`。记下蓝牙通道和 26 位配对码。可最小化窗口，输入 P 再回车可查看配对码。
+3. **启用文字同步**。Mac 菜单栏 **⇄ → 配对文字剪贴板…**，核对电脑、通道和配对码。选“验证并启用”。初次验证不读取正文。只配对自己的电脑，切勿分享配对码或控制台截图。
+4. **测实际速度**。点击 **测试文字连接（不传内容）**，重新打开菜单查看建链和验证耗时。正常同步后，“最近同步”显示两个方向各自最近一次成功的毫秒数，仅存在内存中。
+
+| 方向 | 复制 | 切换 | 粘贴 |
+| --- | --- | --- | --- |
+| Mac → Windows | ⌘C | 短按并松开 ⌃⌥，等 Win✓ | Ctrl+V |
+| Windows → Mac | 先切到 Windows，等 Win… 消失后 Ctrl+C | 短按并松开 ⌃⌥，等 ⇄✓ | ⌘V |
+
+只发送切换前新复制的最后一段纯文字，支持中文、网址、表情和多行代码。每次最多 64 KiB（UTF-8）。文件、图片和识别到的保密内容会跳过。没有新文字就保留对端剪贴板。**…** 表示连接中，**✓** 表示有新文字就绪，**–** 表示跳过，**!** 表示同步失败。请等 ✓ 再粘贴，提前粘贴可能得到旧内容。
+
+隐私方面，未标记的密码、令牌或验证码仍可能发送。处理敏感内容前请在 Mac 菜单暂停文字同步。恢复后重新复制，暂停期间的内容不会补发。选择“关闭文字同步并忘记配对”可只保留键鼠功能。
+
+文字通过经典蓝牙和双向认证的 TLS 1.3 传输，无需校园网互通、热点或云服务器。Mac 把配对配置放在钥匙串中，Windows 使用当前用户的 DPAPI。应用不记录文字历史、不向网盘写入剪贴板内容。其他剪贴板软件仍可能读取系统中的文字。
+
+本地测试覆盖独立 Mac 剪贴板、模拟 Windows、并发复制、快速切换、异常会话和限速通道。仍待两台电脑实际验证 Windows 系统剪贴板、蓝牙配对和键鼠并发。参见[仿真记录和测试步骤](docs/text-clipboard.md)。
 
 ## 日常操作
 
@@ -48,13 +72,13 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 两个自制应用的编译目标是 macOS 13 及以上，包含 arm64 与 x86_64。BT Remote 的系统要求以商店为准。程序采用本地临时签名，未做 Apple 公证。若系统阻止打开下载的应用，请核验来源、阅读代码并在新 Mac 上自行构建，无需关闭系统安全保护。
 
-在本仓库源码根目录执行以下命令。缺少开发工具时先运行 `xcode-select --install`，等待安装完成。
+源码构建还需要 Go 1.24 或更高版本。接收端和 Mac 助手均无第三方 Go 模块依赖。运行已打包程序无需安装 Go。在本仓库源码根目录执行以下命令。缺少开发工具时先运行 `xcode-select --install`，等待安装完成。
 
 ```bash
 bash 安装.command     # 运行测试、编译并安装，不覆盖已有应用
 ```
 
-只想检查源码时运行 `bash build.sh`，输出位置记录在 `build/last-success`。运行 `bash scripts/package.sh` 生成通用压缩包及 SHA-256 校验文件。测试需要已登录的 Mac 图形会话，覆盖切换条件、鼠标事件、档位记忆、开关启停与失败回滚。测试不连接真实 Windows，配对和实际延迟需在目标设备上确认。
+只想检查源码时运行 `bash build.sh`，输出位置记录在 `build/last-success`。运行 `bash scripts/package.sh` 生成 Mac 通用包、Windows x64 便携包和 SHA-256 清单。测试需要已登录的 Mac 图形会话，覆盖切换条件、鼠标事件、档位记忆、开关启停与失败回滚。测试不连接真实 Windows，配对和实际延迟需在目标设备上确认。
 
 ## 反馈和贡献
 
@@ -62,11 +86,13 @@ bash 安装.command     # 运行测试、编译并安装，不覆盖已有应用
 
 ## 维护提示
 
+- [ClipboardBridge.h](src/ClipboardBridge.h) 处理切换、暂停和 Mac 剪贴板。[wire.go](bridge/wire.go) 处理会话与文字协议。
+
 - [BTSwitch.m](src/BTSwitch.m) 负责读辅助功能树、校验接收端、切换焦点和处理退出。上游更新后可先检查这里的控件标签。
 - [Rules.h](src/Rules.h)、[Chord.h](src/Chord.h)、[Guard.h](src/Guard.h) 分别处理目标判断、修饰键序列及转发保护。设备别名只是筛选条件，不能证明设备身份。
 - [Motion.h](src/Motion.h) 计算目标间隔和位移。[WinMotion.h](src/WinMotion.h) 在转发期间安装事件监听，结束时撤销。按钮与滚轮不降频。
 - [Switch.m](control/Switch.m) 负责进程启停。命令行可用 `./键鼠开关.command status` 查看状态，或传入 `on`、`off`。
-- [使用说明](src/使用说明.txt) 包含切换细节。两款自制工具不联网、不记录输入内容。第三方 [BT Remote](https://github.com/jqssun/darwin-bt-remote) 独立安装，本项目未分发其代码或二进制。
+- [使用说明](src/使用说明.txt) 包含切换细节。两款自制工具不使用 IP 网络、不记录剪贴板文字。第三方 [BT Remote](https://github.com/jqssun/darwin-bt-remote) 独立安装，本项目未分发其代码或二进制。
 
 ## 开源许可
 

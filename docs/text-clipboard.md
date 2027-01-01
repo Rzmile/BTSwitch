@@ -1,0 +1,58 @@
+# BTSwitch 1.10.0 本地试用版 · 文字剪贴板验证记录
+
+本次使用 Apple Silicon Mac、Go 1.26.12、独立 macOS 剪贴板和合成文字。协议测试用内存管道，助手测试用本机 Unix 套接字模拟蓝牙分片。没有通过校园网、热点或公网中继发送文字，没有访问系统通用剪贴板。
+
+## 测了什么
+
+- 双向 TLS 会话传递普通文字、网址、中文、表情、缩进和换行。测试配对不匹配、旧会话、重复返回、无变化、目标已更新、旧文件协议、传输截断及 64 KiB 上限。
+- 验证 Windows UTF-16 与 UTF-8 的往返转换、CRLF、空字符、无结束符和损坏的代理项。用合成格式标记检查 Windows 文件、图片与隐私过滤。
+- Mac 测试使用独立 NSPasteboard。覆盖含文字的文件与图像、保密标记、暂停恢复、接收后防回传以及避免覆盖较新的本地复制。
+- 联合仿真保留原 Mac 剪贴板处理和助手程序，以本机通道替换蓝牙设备。单独的模拟 Windows 端检查往返文字，测试正常、满载、无变化、同时复制和取消。两个助手进程独立运行，跨连接会话另由 Go 测试验证。
+- Windows x64 完成交叉编译及静态检查。Mac 完成 arm64 和 x86_64 构建与签名检查。
+
+## 数据量与延迟
+
+每次切换重新连接。表中为一次切换中双向合计的 TLS 流量，包含握手和应用确认，不含蓝牙帧。本轮两个方向的测量结果相同。复现时底层工具和分片可能导致少量差异。
+
+| 文字字节数 | 开始或返回一次的流量 |
+|---:|---:|
+| 0 | 4,083 B |
+| 256 | 4,363 B |
+| 1,024 | 5,132 B |
+| 10,240 | 14,393 B |
+| 65,536 | 69,843 B |
+
+### 单次同步用时（毫秒）
+
+每格依次为 Mac → Windows 和 Windows → Mac。每个方向各跑 7 次取中位数，共 168 次。
+
+| 纯文字 | 50 kB/s | 100 kB/s | 200 kB/s |
+|---|---:|---:|---:|
+| 256 B | 179.3 / 184.4 | 128.9 / 134.2 | 101.6 / 102.8 |
+| 1 KiB | 205.1 / 208.5 | 137.7 / 141.0 | 106.3 / 110.2 |
+| 10 KiB | 423.8 / 426.8 | 251.1 / 254.4 | 166.2 / 164.8 |
+| 64 KiB | 1758.4 / 1765.2 | 925.9 / 923.8 | 511.2 / 512.3 |
+
+模拟通道按每秒 50,000、100,000 和 200,000 字节节流，两端都按最多 990 字节的分片延时。包含本机助手进程启动、加密握手、数据传输及模拟剪贴板处理。系统调度也会产生额外延迟。测试没有真实蓝牙建链、键鼠转发干扰和 Windows 系统调用。
+
+实机上打开 Mac 菜单，查看“最近同步”。从确认切换开始计时，到收到 Windows 写入确认或写好 Mac 剪贴板为止，包含真实建链。仅保留两个方向各自最近一个成功用时，退出即清除。使用“测试文字连接（不传内容）”可单独测建链、握手和空消息。
+
+## 复现
+
+```sh
+bash build.sh
+(cd bridge && go test -race -count=1 -v ./...)
+python3 tests/macos/run.py --speed
+```
+
+## 双机验收
+
+1. 保持校园网设备隔离，先用菜单测试文字连接。只需系统蓝牙，不需要局域网 IP 或防火墙例外。
+2. Mac 文本编辑复制中文网址与多行代码，切换到 Windows 记事本，确认 Win✓ 后粘贴。修改文字后反向操作，确认 ⇄✓ 后粘贴。
+3. 不复制再来回切换。两端都应保留原内容。测试暂停、图片或文件复制、蓝牙断开和快速返回。
+4. 记录建链时长、按键到 ✓ 的时间以及鼠标并发体验。不要分享配对码、蓝牙地址、剪贴板正文或个人截图。
+
+## 平台依据
+
+- Windows 使用 [Bluetooth socket](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-socket)、[剪贴板序号](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getclipboardsequencenumber)和 [CF_UNICODETEXT](https://learn.microsoft.com/en-us/windows/win32/dataxchg/standard-clipboard-formats)。隐私过滤参考[微软剪贴板格式说明](https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats)。
+- Mac 使用 [IOBluetoothDevice](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevice) 和 [NSPasteboard](https://developer.apple.com/documentation/appkit/nspasteboard)。写入时指定[仅本机可用](https://developer.apple.com/documentation/appkit/nspasteboard/contentsoptions/currenthostonly)，跳过[行业约定的保密和临时标记](https://nspasteboard.org/)。普通文字没有可靠的敏感内容标识。

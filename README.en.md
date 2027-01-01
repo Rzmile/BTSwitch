@@ -4,18 +4,30 @@
 
 Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and release **Control + Option** to switch to Windows. Repeat to return to the Mac. Each computer can stay on its own Wi-Fi network.
 
-BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. Windows needs Bluetooth and no companion app. Clipboard sync is outside the scope of this project.
+BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. This local 1.10.0 preview adds optional Bluetooth clipboard synchronization.
 
 ## First run
 
 The two utilities are locally signed, without Apple notarization. Review the source and permissions before use. The build targets macOS 13 or newer on Apple silicon and Intel. Check the App Store for the separate BT Remote requirements.
 
 1. Install [BT Remote](https://apps.apple.com/app/id6778921831) in `/Applications/BTRemote.app`. The UI automation was developed against version 0.0.4 with English control labels. Other layouts or languages may require changes.
-2. From [Releases](https://github.com/Rzmile/BTSwitch/releases/latest), extract `BTSwitch-1.9.1-macOS.zip`. Move **BTSwitch.app** and **键鼠开关.app** to Applications, keeping their names. Alternatively, build from source below.
+2. Extract the local `BTSwitch-1.10.0-macOS.zip`. Return to the Mac and quit the older version first. Move **BTSwitch.app** and **键鼠开关.app** to Applications, keeping their names. Alternatively, build from source below.
 3. Open BT Remote, grant the required Bluetooth and Accessibility permissions, select **Setup → Low Energy**, and start advertising if needed. Pair from Windows Bluetooth settings. Verify any pairing codes on both screens.
 4. In BT Remote, identify the paired PC and give it the exact alias **Windows**. Select only that device and leave Setup open with Direct Input off. A label alone cannot authenticate a device. Never guess which unknown device is yours.
 5. Launch BTSwitch. macOS may ask for Accessibility access to operate BT Remote and broader control to process mouse events. These permissions are sensitive. Review the prompts carefully. Pairing and approvals are local to each Mac.
 6. At **⇄**, press and release **⌃⌥**. Wait for **Win** and try moving the pointer or typing a harmless string in Notepad. Press **⌃⌥** again to return. If you see **Win ?**, verify the selected device and Direct Input state before typing anything sensitive.
+
+## Optional Bluetooth clipboard
+
+Clipboard synchronization starts off. Keyboard and mouse switching still works without a Windows companion app. To sync text, first keep the existing keyboard pairing and verify Bluetooth Classic RFCOMM pairing between the computers. Start the portable **BTSwitch-Windows.exe** from the local Windows x64 package. On the Mac choose **⇄ → 配对文字剪贴板…**, verify the device and enter the channel and 26-character code shown on Windows. P followed by Enter displays the code again. Keep it private.
+
+- Copy with Command+C, switch with Control+Option, wait for Win✓ and paste with Ctrl+V.
+- On Windows, wait for Win… to clear before copying with Ctrl+C. Switch back, wait for ⇄✓ and paste with Command+V.
+- Use 测试文字连接（不传内容） to measure link setup without transferring clipboard text. 最近同步 shows the latest successful timings for both directions in milliseconds.
+
+The app syncs fresh plain text, links or code up to 64 KiB in UTF-8. It skips files, images and recognized privacy markers. Pause with 暂停文字同步 before copying unmarked secrets. Resume and copy again. No history or cloud account is required. Text travels over Bluetooth using mutually authenticated TLS 1.3. Pairing credentials use macOS Keychain and Windows DPAPI.
+
+Windows x64 is cross-compiled and unsigned. An isolated Mac pasteboard and a simulated Windows peer were tested. A real pair of computers is still needed for native Windows clipboard and Bluetooth measurements. See [simulation notes](docs/text-clipboard.md).
 
 ## Daily use
 
@@ -25,7 +37,7 @@ The two utilities are locally signed, without Apple notarization. Review the sou
 
 ## Build from the repository
 
-With Xcode Command Line Tools and a logged-in macOS desktop session, run `bash build.sh` in the repository root. This runs tests and builds both apps under `build/`. For first-time installation, `bash 安装.command` builds and installs both without replacing an existing copy. Run `bash scripts/package.sh` to produce a ZIP and SHA-256 checksum in `dist/`.
+With Go 1.24 or newer, Xcode Command Line Tools and a logged-in macOS desktop session, run `bash build.sh` in the repository root. This runs tests and builds both apps under `build/`. For first-time installation, `bash 安装.command` builds and installs both without replacing an existing copy. Run `bash scripts/package.sh` to produce macOS and Windows x64 ZIP archives and their SHA-256 checksums in `dist/`.
 
 See the [contribution guide](CONTRIBUTING.md) to suggest improvements or submit a pull request. Include OS and app versions, steps to reproduce and the menu bar state. Remove identifying details, pairing codes and input content. When changing input handling, describe what you tested on real devices.
 

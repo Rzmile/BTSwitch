@@ -9,3 +9,5 @@
 *.o
 *.xcuserstate
 .env*
+__pycache__/
+*.py[cod]
