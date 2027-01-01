@@ -88,12 +88,23 @@ func plainText(buf []byte) (string, error) {
 // Skip file drops, virtual files, bitmaps and clipboard-manager privacy markers
 // before asking Windows for the Unicode rendering of a clipboard item.
 func skipText(registered func(string) uintptr, available func(uintptr) bool, dataPrefix func(uintptr, int) ([]byte, error)) bool {
-	for _, kind := range []uintptr{2, 8, 14, 15, 17} { // bitmap, DIB, EMF, HDROP, DIBV5
+	for _, kind := range []uintptr{2, 8, 14, 17} { // bitmap, DIB, EMF, DIBV5
 		if available(kind) {
 			return true
 		}
 	}
-	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore", "FileGroupDescriptorW", "FileGroupDescriptor", "FileNameW", "FileName", "PNG", "image/png"} {
+	for _, name := range []string{"PNG", "image/png"} {
+		if kind := registered(name); kind == 0 || available(kind) {
+			return true
+		}
+	}
+	return skipPrivate(registered, available, dataPrefix)
+}
+func skipPrivate(registered func(string) uintptr, available func(uintptr) bool, dataPrefix func(uintptr, int) ([]byte, error)) bool {
+	if available(15) {
+		return true
+	}
+	for _, name := range []string{"ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore", "FileGroupDescriptorW", "FileGroupDescriptor", "FileNameW", "FileName"} {
 		if kind := registered(name); kind == 0 || available(kind) {
 			return true
 		}

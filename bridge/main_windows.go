@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -137,7 +138,7 @@ func listen() (uintptr, int, error) {
 }
 
 // Each interaction with the clipboard holds it only for the local snapshot or commit.
-type winClip struct{}
+type winClip struct{ display func(string) }
 
 func (winClip) sequence() uint32 {
 	r, _, _ := clipSequence.Call()
@@ -240,25 +241,32 @@ func (w winClip) publish(text string, base uint32) (seq uint32, err error) {
 	if e != nil || text == "" {
 		return 0, errWide
 	}
-	err = withClipboard(func() error {
-		exclude := registered("ExcludeClipboardContentFromMonitorProcessing")
-		if exclude == 0 {
-			return errUnavailable
-		}
-		items := []struct{ kind, h uintptr }{
-			{exclude, globalData([]byte{1, 0, 0, 0})},
-			{cfUnicodeText, globalData(data)},
-		}
-		defer func() {
-			for _, item := range items {
-				if item.h != 0 {
-					freeGlobal.Call(item.h)
-				}
+	return w.publishFormats(base, clipFormat{cfUnicodeText, data})
+}
+
+type clipFormat struct {
+	kind uintptr
+	data []byte
+}
+
+func (w winClip) publishFormats(base uint32, formats ...clipFormat) (seq uint32, err error) {
+	formats = append([]clipFormat{{registered("ExcludeClipboardContentFromMonitorProcessing"), []byte{1, 0, 0, 0}}}, formats...)
+	items := make([]struct{ kind, h uintptr }, len(formats))
+	defer func() {
+		for _, item := range items {
+			if item.h != 0 {
+				freeGlobal.Call(item.h)
 			}
-		}()
-		if items[0].h == 0 || items[1].h == 0 {
-			return errUnavailable
 		}
+	}()
+	for i, f := range formats {
+		items[i].kind = f.kind
+		items[i].h = globalData(f.data)
+		if f.kind == 0 || items[i].h == 0 {
+			return 0, errUnavailable
+		}
+	}
+	err = withClipboard(func() error {
 		if base == 0 || w.sequence() != base {
 			return errChanged
 		}
@@ -414,7 +422,7 @@ func run() error {
 	if !advertise(fd) {
 		fmt.Println("系统未发布蓝牙服务。已配对的 Mac 仍可直接连接。")
 	}
-	fmt.Printf("BTSwitch 1.10.1  |  正在等待 Mac · 蓝牙通道 %d\n", port)
+	fmt.Printf("BTSwitch 1.11.0 beta  |  正在等待 Mac · 蓝牙通道 %d\n", port)
 	var keyLock sync.Mutex
 	show := func() {
 		keyLock.Lock()
@@ -426,7 +434,7 @@ func run() error {
 	} else {
 		fmt.Println("已保存配对，等待 Mac 自动连接。")
 	}
-	fmt.Println("窗口可最小化。P 回车查看备用码，M 回车查看内存。切换时同步新文字，请留意密码和验证码。")
+	fmt.Println("窗口可最小化。P 回车查看备用码，M 回车查看内存。切换时同步新文字和图片，请留意密码和验证码。")
 	go func() {
 		in := bufio.NewScanner(os.Stdin)
 		for in.Scan() {
@@ -489,7 +497,7 @@ func run() error {
 			first = false
 		}
 		live := false
-		err = state.serve(link, winClip{}, before, func(op string, sent bool, err error) {
+		err = state.serve(link, winClip{status}, before, func(op string, sent bool, err error) {
 			if err != nil {
 				status("本次未同步，请查看 Mac 的提示。")
 				return
@@ -497,20 +505,24 @@ func run() error {
 			switch op {
 			case "linked":
 				live = true
-				status("✓ Mac 已连接，复制文字后切换即可。")
+				status("✓ Mac 已连接，复制文字或图片后切换即可。")
 			case "text-test":
 				status("✓ 文字连接正常。")
+			case "image-probe":
+				status("✓ 图片测速完成，剪贴板未改动。")
+			case "image-enter":
+				status("✓ 图片已就绪，请按 Ctrl+V。")
 			case "text-enter":
 				if sent {
 					status("✓ 文字已就绪，请按 Ctrl+V。")
 				} else {
-					status("已切到 Windows，可以复制文字。")
+					status("已切到 Windows，可以复制文字或图片。")
 				}
 			case "text-return":
 				if sent {
-					status("✓ 文字已发送，请等 Mac 显示 ⇄✓。")
+					status("✓ 内容已发送，请等 Mac 显示 ⇄✓。")
 				} else {
-					status("没有可回传的新文字。")
+					status("没有可回传的新内容。")
 				}
 			}
 		})
@@ -521,6 +533,7 @@ func run() error {
 	}
 }
 func main() {
+	debug.SetMemoryLimit(64 << 20)
 	if err := run(); err != nil {
 		fmt.Println(err)
 		fmt.Println("按回车退出")

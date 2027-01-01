@@ -48,7 +48,7 @@ func btLost() {
 	}
 }
 
-func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error) {
+func liveLoop(conn net.Conn, input *bufio.Reader, ready result) (result, error) {
 	out := json.NewEncoder(os.Stdout)
 	if err := out.Encode(ready); err != nil {
 		return result{}, err
@@ -56,10 +56,24 @@ func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error)
 	commands := make(chan request)
 	go func() {
 		defer close(commands)
-		for input.Scan() {
-			var q request
-			if json.Unmarshal(input.Bytes(), &q) != nil || q.Live || q.Enroll {
+		for {
+			line, err := input.ReadSlice('\n')
+			if err != nil {
 				return
+			}
+			var q request
+			if json.Unmarshal(line, &q) != nil || q.Live || q.Enroll || q.ImageSize < 0 || q.ImageSize > maxPicture {
+				return
+			}
+			q.Images = q.Images && ready.Images
+			if q.ImageSize > 0 {
+				if !q.Images {
+					return
+				}
+				q.Image = make([]byte, q.ImageSize)
+				if _, err := io.ReadFull(input, q.Image); err != nil {
+					return
+				}
 			}
 			commands <- q
 		}
@@ -72,7 +86,14 @@ func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error)
 			if !ok {
 				return result{}, io.EOF
 			}
-			limit := time.AfterFunc(14*time.Second, func() { os.Exit(2) })
+			timeout := 14 * time.Second
+			if q.Images {
+				timeout = pictureTimeout
+				q.Tick = func(n, total int, sending bool) {
+					_ = out.Encode(map[string]any{"Progress": n * 100 / total, "Sending": sending})
+				}
+			}
+			limit := time.AfterFunc(timeout, func() { os.Exit(2) })
 			res, err := exchange(conn, q)
 			limit.Stop()
 			if err != nil {
@@ -82,6 +103,11 @@ func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error)
 			if err = out.Encode(res); err != nil {
 				return result{}, err
 			}
+			if len(res.Image) > 0 {
+				if _, err = os.Stdout.Write(res.Image); err != nil {
+					return result{}, err
+				}
+			}
 		}
 	}
 }
@@ -89,9 +115,9 @@ func liveLoop(conn net.Conn, input *bufio.Scanner, ready result) (result, error)
 func run() (result, error) {
 	var q request
 	var res result
-	input := bufio.NewScanner(os.Stdin)
-	input.Buffer(nil, 1<<20)
-	if !input.Scan() || json.Unmarshal(input.Bytes(), &q) != nil {
+	input := bufio.NewReaderSize(os.Stdin, 512<<10)
+	line, readErr := input.ReadSlice('\n')
+	if (readErr != nil && readErr != io.EOF) || json.Unmarshal(line, &q) != nil || q.ImageSize != 0 || q.Images {
 		return res, errProtocol
 	}
 	if q.Op != "test" && q.Op != "enter" && q.Op != "return" || q.Live && q.Op != "test" ||
@@ -153,7 +179,7 @@ func run() (result, error) {
 			res, e = exchange(tlsConn, q)
 			return
 		}
-		res.Keep, e = startLink(tlsConn)
+		res.Keep, e = startLink(tlsConn, &res.Images)
 		if e != nil {
 			return
 		}

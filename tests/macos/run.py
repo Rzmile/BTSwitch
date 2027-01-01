@@ -30,12 +30,13 @@ def prepare(directory):
     }))
 
     shutil.copyfile(SOURCE / "src/TextLink.h", src / "TextLink.h")
+    shutil.copyfile(SOURCE / "src/ClipboardImage.h", src / "ClipboardImage.h")
     header = (SOURCE / "src/ClipboardBridge.h").read_text()
     if header.count("NSPasteboard.generalPasteboard") != 1:
         raise RuntimeError("Review pasteboard isolation after ClipboardBridge changes")
     (src / "ClipboardBridge.h").write_text(header.replace("NSPasteboard.generalPasteboard", "simBoard"))
 
-    for name in ("go.mod", "wire.go", "unicode.go"):
+    for name in ("go.mod", "wire.go", "imagewire.go", "picture.go", "unicode.go"):
         shutil.copyfile(SOURCE / "bridge" / name, bridge / name)
     shutil.copyfile(FIXTURES / "mock_darwin.go", bridge / "mock_darwin.go")
     channel = (SOURCE / "bridge/bluetooth_darwin.m").read_text()
@@ -56,7 +57,7 @@ def prepare(directory):
                    cwd=bridge, check=True)
     runner = app / "MacOS/Harness"
     subprocess.run(["xcrun", "clang", "-fobjc-arc", "-fblocks", "-Wno-deprecated-declarations",
-                    "-framework", "Cocoa", "-framework", "IOBluetooth", "-framework", "Security",
+                    "-framework", "Cocoa", "-framework", "ImageIO", "-framework", "IOBluetooth", "-framework", "Security",
                     "-I", directory, FIXTURES / "harness.m", "-o", runner], check=True)
     return runner
 
@@ -73,6 +74,8 @@ def main():
         env = dict(os.environ, BTS_SIM_KEY=key)
         env.pop("BTS_SIM_RATE", None)
         env.pop("BTS_SIM_MEMORY", None)
+        env.pop("BTS_SIM_PICTURES", None)
+        subprocess.run([runner], check=True, env=dict(env, BTS_SIM_PICTURES="1", BTS_SIM_RATE="100000"), timeout=75)
         subprocess.run([runner], check=True, env=env, timeout=85)
         if args.memory:
             subprocess.run([runner], check=True, env=dict(env, BTS_SIM_MEMORY="1"), timeout=260)

@@ -245,7 +245,7 @@ static NSString *rateName(NSInteger hz) {
 }
 - (void)showHelp:(id)sender{
     NSAlert *alert=[NSAlert new];alert.messageText=@"BTSwitch  ·  ⌃ + ⌥";
-    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 125、167、200、250 Hz 或不限频。默认 167 Hz，下一次切到 Windows 时生效。配对文字剪贴板后，复制新文字再切换。Win✓ 时在 Windows 按 Ctrl+V，⇄✓ 时在 Mac 按 ⌘V。仅同步纯文字，文件和图片跳过。复制密码前请暂停文字同步。";
+    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 125、167、200、250 Hz 或不限频。默认 167 Hz，下一次切到 Windows 时生效。配对剪贴板后，复制新文字或图片再切换。Win✓ 时在 Windows 按 Ctrl+V，⇄✓ 时在 Mac 按 ⌘V。跳过文件。复制敏感内容前请暂停剪贴板同步。";
     [NSApp activateIgnoringOtherApps:YES];[alert runModal];
 }
 // 监听修饰键变化。切回 Mac 由 BT Remote 处理，避免在松键时重复触发。

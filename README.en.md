@@ -4,18 +4,18 @@
 
 Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and release **Control + Option** to switch to Windows. Repeat to return to the Mac. Each computer can stay on its own Wi-Fi network.
 
-BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. Version 1.10.1 adds optional Bluetooth clipboard synchronization.
+BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. Version 1.11.0 adds optional Bluetooth clipboard synchronization.
 
-[Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-SHA256.txt)
+[Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-SHA256.txt)
 
-Use Mac build 24 with the portable Windows 1.10.1 receiver. The Windows executable is unsigned. If you already have that receiver, only the Mac app needs updating.
+Beta 1 requires Mac build 25 and the portable Windows 1.11.0 receiver for pictures. Existing pairings still work. The Windows executable is unsigned.
 
 ## First run
 
 The two utilities are locally signed, without Apple notarization. Review the source and permissions before use. The build targets macOS 13 or newer on Apple silicon and Intel. Check the App Store for the separate BT Remote requirements.
 
 1. Install [BT Remote](https://apps.apple.com/app/id6778921831) in `/Applications/BTRemote.app`. The UI automation was developed against version 0.0.4 with English control labels. Other layouts or languages may require changes.
-2. Extract `BTSwitch-1.10.1-macOS.zip`. Return to the Mac and quit the older version first. Move **BTSwitch.app** and **键鼠开关.app** to Applications, keeping their names. Alternatively, build from source below.
+2. Extract `BTSwitch-1.11.0-macOS.zip`. Return to the Mac and quit the older version first. Move **BTSwitch.app** and **键鼠开关.app** to Applications, keeping their names. Alternatively, build from source below.
 3. Open BT Remote, grant the required Bluetooth and Accessibility permissions, select **Setup → Low Energy**, and start advertising if needed. Pair from Windows Bluetooth settings. Verify any pairing codes on both screens.
 4. In BT Remote, identify the paired PC and give it the exact alias **Windows**. Select only that device and leave Setup open with Direct Input off. A label alone cannot authenticate a device. Never guess which unknown device is yours.
 5. Launch BTSwitch. macOS may ask for Accessibility access to operate BT Remote and broader control to process mouse events. These permissions are sensitive. Review the prompts carefully. Pairing and approvals are local to each Mac.
@@ -29,7 +29,7 @@ Keep OS Bluetooth Classic pairing in addition to BT Remote. Quit the old Windows
 - On Windows, wait for Win… to clear before copying with Ctrl+C. Switch back, wait for ⇄✓ and paste with Command+V.
 - Use 测试文字连接（不传内容） to check the link without transferring clipboard text. 最近同步 shows the latest successful timings for both directions in milliseconds.
 
-The app syncs fresh plain text, links or code up to 64 KiB in UTF-8. It skips files, images and recognized privacy markers. Pause with 暂停文字同步 before copying unmarked secrets. Resume and copy again. No history or cloud account is required. Text travels over Bluetooth using mutually authenticated TLS 1.3. Pairing credentials use macOS Keychain and Windows DPAPI.
+The app syncs fresh plain text, links or code up to 64 KiB in UTF-8. It also syncs a single copied image or screenshot. Files and recognized privacy markers are skipped. Pictures may be converted to JPEG at up to 1920 pixels on the long edge. The payload limit is 2 MiB. Wait for ✓ before pasting. 图片测速（不改剪贴板） times a synthetic image echo without changing either clipboard. Pause with 暂停剪贴板同步 before copying unmarked secrets. Resume and copy again. No history or cloud account is required. Clipboard content travels over Bluetooth using mutually authenticated TLS 1.3. Pairing credentials use macOS Keychain and Windows DPAPI.
 
 On one pair of computers, the Mac received the exact text copied on Windows and the Windows receiver acknowledged a successful clipboard write in the other direction. See [device and simulation tests](docs/text-clipboard.md).
 

@@ -60,6 +60,30 @@ func (w fakeClipboard) publish(s string, base uint32) (uint32, error) {
 	}
 	return base + 1, nil
 }
+
+type picturePeer struct {
+	fakeClipboard
+	picture []byte
+}
+
+func (w *picturePeer) progress(int, int, bool) {}
+func (w *picturePeer) publishPicture(data []byte, base uint32) (uint32, error) {
+	if w.mode != "image" || base != w.sequence() {
+		return 0, errChanged
+	}
+	dib, err := packDIB(data)
+	if err != nil {
+		return 0, err
+	}
+	w.picture, err = encodePicture(dib, false)
+	return base + 1, err
+}
+func (w *picturePeer) readPicture(base uint32) ([]byte, error) {
+	if base != w.sequence()+1 || w.mode != "image" {
+		return nil, nil
+	}
+	return w.picture, nil
+}
 func mockServer(q request) {
 	f := os.NewFile(uintptr(C.peerFD()), "fake-windows")
 	conn, e := net.FileConn(f)
@@ -72,7 +96,7 @@ func mockServer(q request) {
 	if e != nil {
 		panic(e)
 	}
-	cb := fakeClipboard{q.Address}
+	cb := &picturePeer{fakeClipboard: fakeClipboard{q.Address}}
 	// The real server stays alive. Each test helper has a new process, so
 	// provision the return leg with a prior session (checked across both
 	// connections by TestCopySwitchBothWays).

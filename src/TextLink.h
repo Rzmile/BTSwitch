@@ -6,18 +6,24 @@
 @property(strong) NSFileHandle *writer;
 @property(copy) void (^reply)(NSDictionary *);
 @property(copy) void (^lost)(void);
-@property BOOL ready;
+@property BOOL ready,supportsImages;
+@property(copy) void (^progress)(NSInteger,BOOL);
 @end
 
 @implementation TextLink
 - (void)stop {
     NSTask *t=self.task;
-    self.task=nil;self.ready=NO;self.reply=nil;self.lost=nil;
+    self.task=nil;self.ready=NO;self.supportsImages=NO;self.reply=nil;self.lost=nil;
     if(t.running)[t terminate];
     self.writer=nil;
 }
 - (void)receive:(NSDictionary *)response task:(NSTask *)t {
     if(t!=self.task)return;
+    if(response[@"Progress"]){
+        if(self.progress&&self.reply)self.progress([response[@"Progress"] integerValue],[response[@"Sending"] boolValue]);
+        return;
+    }
+    if(!self.ready)self.supportsImages=[response[@"Images"] boolValue];
     void (^done)(NSDictionary*)=self.reply;
     void (^end)(void)=self.lost;
     self.reply=nil;
@@ -33,9 +39,12 @@
     NSFileHandle *w=self.writer;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
         @autoreleasepool {
-            NSMutableData *line=[[NSJSONSerialization dataWithJSONObject:q options:0 error:nil] mutableCopy];
+            NSMutableDictionary *header=q.mutableCopy;
+            NSData *picture=header[@"Image"];
+            if(picture){[header removeObjectForKey:@"Image"];header[@"ImageSize"]=@(picture.length);}
+            NSMutableData *line=[[NSJSONSerialization dataWithJSONObject:header options:0 error:nil] mutableCopy];
             [line appendBytes:"\n" length:1];
-            if(!line||![w writeData:line error:nil]){
+            if(!line||![w writeData:line error:nil]||(picture&&![w writeData:picture error:nil])){
                 dispatch_async(dispatch_get_main_queue(),^{[self receive:nil task:t];});
             }
         }
@@ -52,19 +61,26 @@
     self.task=t; self.writer=in.fileHandleForWriting; self.lost=lost;
     NSFileHandle *reader=out.fileHandleForReading;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
-        NSMutableData *line=[NSMutableData data];
-        for(;;){@autoreleasepool {
-            uint8_t buf[8192];
-            ssize_t n=read(reader.fileDescriptor,buf,sizeof(buf));
-            if(n<0&&errno==EINTR)continue;
-            if(n<=0 || line.length+n>524288)break;
-            [line appendBytes:buf length:n];
-            if(((const uint8_t*)line.bytes)[line.length-1]!='\n')continue;
-            NSDictionary *res=[NSJSONSerialization JSONObjectWithData:line options:0 error:nil];
-            if(![res isKindOfClass:NSDictionary.class])break;
-            line=[NSMutableData data];
+        // JSON lines may arrive together or split across reads. A return
+        // header can be followed by an exact binary payload containing LF.
+        FILE *stream=fdopen(dup(reader.fileDescriptor),"r");
+        char *line=NULL;size_t cap=0;
+        while(stream){@autoreleasepool {
+            ssize_t n=getline(&line,&cap,stream);
+            if(n<=0||n>524288||line[n-1]!='\n')break;
+            NSData *header=[NSData dataWithBytesNoCopy:line length:n freeWhenDone:NO];
+            NSMutableDictionary *res=[NSJSONSerialization JSONObjectWithData:header options:NSJSONReadingMutableContainers error:nil];
+            if(![res isKindOfClass:NSMutableDictionary.class])break;
+            NSUInteger size=[res[@"ImageSize"] unsignedIntegerValue];
+            if(size>2*1024*1024)break;
+            if(size){
+                NSMutableData *data=[NSMutableData dataWithLength:size];
+                if(fread(data.mutableBytes,1,size,stream)!=size)break;
+                res[@"Image"]=data;
+            }
             dispatch_async(dispatch_get_main_queue(),^{[self receive:res task:t];});
         }}
+        free(line);if(stream)fclose(stream);
         [reader closeFile];
         dispatch_async(dispatch_get_main_queue(),^{[self receive:nil task:t];});
         [t waitUntilExit];

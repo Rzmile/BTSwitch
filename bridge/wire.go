@@ -82,18 +82,28 @@ type message struct {
 	Op, Session string
 	Keep        bool `json:",omitempty"`
 	Size        int
+	Picture     int  `json:",omitempty"`
+	Images      bool `json:",omitempty"`
 }
 type request struct {
+	Image                           []byte     `json:"-"`
+	ImageSize                       int        `json:",omitempty"`
+	Images                          bool       `json:",omitempty"`
+	Tick                            progressFn `json:"-"`
 	Address, Key, Op, Session, Text string
 	Live, Enroll                    bool
 	Port                            int
 }
 type result struct {
-	Text   string
-	Error  string
-	Keep   bool   `json:",omitempty"`
-	NewKey string `json:",omitempty"`
-	Retry  bool   `json:",omitempty"`
+	Image     []byte `json:"-"`
+	ImageSize int    `json:",omitempty"`
+	Images    bool   `json:",omitempty"`
+	Benchmark string `json:",omitempty"`
+	Text      string
+	Error     string
+	Keep      bool   `json:",omitempty"`
+	NewKey    string `json:",omitempty"`
+	Retry     bool   `json:",omitempty"`
 }
 
 func validateText(s string) error {
@@ -140,7 +150,8 @@ func readMessage(r io.Reader) (m message, err error) {
 	if _, err = io.ReadFull(r, raw); err != nil {
 		return
 	}
-	if json.Unmarshal(raw, &m) != nil || m.Size < 0 || m.Size > maxText {
+	if json.Unmarshal(raw, &m) != nil || m.Size < 0 || m.Size > maxText || m.Picture < 0 || m.Picture > maxPicture ||
+		(m.Picture != 0 && (m.Size != 0 || (m.Op != "image-enter" && m.Op != "image-probe" && m.Op != "image-data"))) {
 		return message{}, errors.New("无效文字消息")
 	}
 	return m, nil
@@ -198,6 +209,8 @@ func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m messa
 		return fail("invalid", errProtocol)
 	}
 	switch m.Op {
+	case "image-enter", "image-probe":
+		return s.receivePicture(c, cb, atConnect, m)
 	case "text-enter":
 		*s = serverState{}
 		if atConnect == 0 {
@@ -232,6 +245,18 @@ func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m messa
 		base := s.baseline
 		// Consume once, even on a disconnect. Never read again on a retry.
 		*s = serverState{}
+		if board, ok := cb.(pictureBoard); ok && m.Images {
+			pic, e := board.readPicture(base)
+			if errors.Is(e, errChanged) {
+				return fail("changed", e)
+			}
+			if e != nil {
+				return fail("image-invalid", e)
+			}
+			if len(pic) > 0 {
+				return true, sendBackPicture(c, board, pic)
+			}
+		}
 		text, err := cb.read(base)
 		if errors.Is(err, errTooLarge) || len(text) > maxText {
 			return fail("large", errTooLarge)
@@ -245,8 +270,10 @@ func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m messa
 		if err = reply("text-data", len(text)); err != nil {
 			return false, err
 		}
-		if _, err = io.WriteString(c, text); err != nil {
-			return false, err
+		if text != "" {
+			if _, err = io.WriteString(c, text); err != nil {
+				return false, err
+			}
 		}
 		ack, err := readMessage(c)
 		if err != nil {
@@ -263,6 +290,9 @@ func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m messa
 
 func exchange(c net.Conn, q request) (result, error) {
 	var res result
+	if len(q.Image) > 0 {
+		return sendPicture(c, q)
+	}
 	if q.Op != "test" && q.Op != "enter" && q.Op != "return" || q.Op != "enter" && q.Text != "" ||
 		q.Op != "test" && !validSession(q.Session) || q.Op == "test" && q.Session != "" {
 		return res, errProtocol
@@ -270,7 +300,7 @@ func exchange(c net.Conn, q request) (result, error) {
 	if err := validateText(q.Text); err != nil {
 		return res, err
 	}
-	if err := writeMessage(c, message{Op: "text-" + q.Op, Session: q.Session, Size: len(q.Text)}); err != nil {
+	if err := writeMessage(c, message{Op: "text-" + q.Op, Session: q.Session, Size: len(q.Text), Images: q.Images && q.Op == "return"}); err != nil {
 		return res, err
 	}
 	expect := func(op string) (int, error) {
@@ -278,10 +308,15 @@ func exchange(c net.Conn, q request) (result, error) {
 		if e != nil {
 			return 0, e
 		}
+		if op == "text-data" && q.Images && m.Op == "image-data" && m.Picture > 0 && m.Session == "" {
+			return -m.Picture, nil
+		}
 		if m.Op == op && m.Session == "" && (op == "text-data" || m.Size == 0) {
 			return m.Size, nil
 		}
 		switch m.Op {
+		case "image-invalid":
+			return 0, errPicture
 		case "changed":
 			return 0, errChanged
 		case "stale":
@@ -298,13 +333,18 @@ func exchange(c net.Conn, q request) (result, error) {
 		if _, e := expect("text-ready"); e != nil {
 			return res, e
 		}
-		if _, e := io.WriteString(c, q.Text); e != nil {
-			return res, e
+		if q.Text != "" {
+			if _, e := io.WriteString(c, q.Text); e != nil {
+				return res, e
+			}
 		}
 	case "return":
 		n, e := expect("text-data")
 		if e != nil {
 			return res, e
+		}
+		if n < 0 {
+			return receiveBack(c, -n, q.Tick)
 		}
 		if res.Text, e = readText(c, n); e != nil {
 			return result{}, e
@@ -320,7 +360,7 @@ func exchange(c net.Conn, q request) (result, error) {
 
 // Negotiate reuse before ever handing a switch request to the transport.
 // v1.10.0 replies text-ok without Keep, then closes. Never replay a transfer.
-func startLink(c net.Conn) (bool, error) {
+func startLink(c net.Conn, supports ...*bool) (bool, error) {
 	if err := writeMessage(c, message{Op: "text-test", Keep: true}); err != nil {
 		return false, err
 	}
@@ -330,6 +370,9 @@ func startLink(c net.Conn) (bool, error) {
 	}
 	if m.Op != "text-ok" || m.Session != "" || m.Size != 0 {
 		return false, errProtocol
+	}
+	if len(supports) > 0 {
+		*supports[0] = m.Keep && m.Images
 	}
 	return m.Keep, nil
 }
@@ -357,7 +400,8 @@ func (s *serverState) serve(c net.Conn, cb clipboard, before uint32, report func
 			return err
 		}
 		if !live && m == (message{Op: "text-test", Keep: true}) {
-			err = writeMessage(c, message{Op: "text-ok", Keep: true})
+			_, pictures := cb.(pictureBoard)
+			err = writeMessage(c, message{Op: "text-ok", Keep: true, Images: pictures})
 			timeout.Stop()
 			if err != nil {
 				return err
@@ -365,6 +409,9 @@ func (s *serverState) serve(c net.Conn, cb clipboard, before uint32, report func
 			report("linked", false, nil)
 			live = true
 			continue
+		}
+		if m.Picture > 0 || m.Images {
+			timeout.Reset(pictureTimeout)
 		}
 		sent, err := s.packet(c, cb, before, m)
 		timeout.Stop()

@@ -13,15 +13,15 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.10.1</string>
+	<string>1.11.0</string>
 	<key>CFBundleVersion</key>
-	<string>24</string>
+	<string>25</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>仅在启用文字同步后，通过已配对的蓝牙连接在 Mac 和 Windows 间传输新复制的文字。</string>
+	<string>仅在启用剪贴板同步后，通过已配对的蓝牙连接在 Mac 和 Windows 间传输新复制的文字或图片。</string>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>使用 Control 和 Option 切换 Bluetooth Remote 的 Direct Input，仅在转发时合并鼠标移动并在松键后请求刷新键盘状态。</string>
 </dict>

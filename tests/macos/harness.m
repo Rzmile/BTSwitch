@@ -14,9 +14,9 @@ static NSPasteboard *simBoard;
 @end
 static void waitDone(Sim *b) {
     NSDate *stop=[NSDate dateWithTimeIntervalSinceNow:20];
-    while ((b.worker || b.link.reply || b.waitForLink) && stop.timeIntervalSinceNow>0)
+    while ((b.preparing || b.worker || b.link.reply || b.waitForLink) && stop.timeIntervalSinceNow>0)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.002]];
-    assert(!b.worker && !b.link.reply && !b.waitForLink);
+    assert(!b.preparing && !b.worker && !b.link.reply && !b.waitForLink);
 }
 static void put(NSString *s) {
     [simBoard clearContents];assert([simBoard setString:s forType:NSPasteboardTypeString]);
@@ -126,6 +126,51 @@ static void memoryTest(NSString *key) {
     }
 }
 
+static void images(NSString *key){
+    Sim *client=[Sim new];
+    client.link=[TextLink new];
+    client.previous=simBoard.changeCount;
+    client.pair=@{@"Address":@"image",@"Port":@27,@"Key":key};
+    [client connectKnown];waitDone(client);
+    assert(client.link.ready&&client.link.supportsImages);
+    NSData *sample=pictureSample();
+    assert(sample.length>150000);
+    NSInteger prev=simBoard.changeCount;
+    __block int updates=0;
+    client.link.progress=^(NSInteger percent,BOOL sending){assert(percent>=0&&percent<=100);updates++;};
+    [client measureImages:nil];waitDone(client);
+    assert(simBoard.changeCount==prev&&[client.last isEqual:@"✓"]&&updates>=4);
+    NSString *bench=[NSUserDefaults.standardUserDefaults stringForKey:@"ImageBenchmark"];
+    printf("PASS echo without clipboard mutation: %s (%d progress updates)\n",bench.UTF8String,updates);
+    for(int turn=0;turn<2;turn++){@autoreleasepool{
+        [simBoard clearContents];assert([simBoard setData:sample forType:NSPasteboardTypePNG]);
+        [client enterWindows];waitDone(client);
+        assert([client.last isEqual:@"✓"]);
+        [client returnMac];
+        if(turn)put(@"keep me");
+        waitDone(client);
+        if(turn){
+            assert([[simBoard stringForType:NSPasteboardTypeString] isEqual:@"keep me"]);
+            continue;
+        }
+        assert([client.last isEqual:@"✓"]);
+        NSData *got=[simBoard dataForType:NSPasteboardTypePNG];
+        assert(got.length>150000&&!pictureType(simBoard));
+        NSBitmapImageRep *a=[NSBitmapImageRep imageRepWithData:sample],*b=[NSBitmapImageRep imageRepWithData:got];
+        assert(a.pixelsWide==b.pixelsWide&&a.pixelsHigh==b.pixelsHigh);
+        for(int y=0;y<220;y+=13)for(int x=0;x<256;x+=7){
+            NSUInteger first[5],second[5];
+            [a getPixel:first atX:x y:y];[b getPixel:second atX:x y:y];
+            for(int j=0;j<3;j++)assert(labs((long)first[j]-(long)second[j])<=2);
+        }
+        printf("PASS PNG -> DIB -> PNG sample %lu B, to Windows %.0f ms, Mac %.0f ms, helper %.2f MiB\n",(unsigned long)sample.length,client.toWindowsMS,client.toMacMS,footprint(client.link.task.processIdentifier)/1048576.0);
+    }}
+    [simBoard clearContents];assert([simBoard setData:sample forType:NSPasteboardTypePNG]);
+    [client enterWindows];[client returnMac];waitDone(client);
+    assert(!client.session&&!client.inWindows&&[simBoard dataForType:NSPasteboardTypePNG]);
+    [client stopLink];
+    puts("PASS newer copy wins and immediate switch cancels image");
+}
 int main(void){
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -133,6 +178,9 @@ int main(void){
         assert(simBoard);
         NSString *key=NSProcessInfo.processInfo.environment[@"BTS_SIM_KEY"];
         assert(key.length==26);
+        if(getenv("BTS_SIM_PICTURES")){
+            images(key);[simBoard releaseGlobally];return 0;
+        }
         if(getenv("BTS_SIM_MEMORY")){
             memoryTest(key);
             [simBoard releaseGlobally];
