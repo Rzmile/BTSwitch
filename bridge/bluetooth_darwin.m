@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <IOBluetooth/IOBluetooth.h>
+#import <CoreBluetooth/CoreBluetooth.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -25,10 +26,34 @@ extern void btLost(void);
 -(void)rfcommChannelClosed:(IOBluetoothRFCOMMChannel*)ch {shutdown(sink,SHUT_WR);btLost();}
 @end
 static TextChannel *receiver;
+
+@interface TextRadio : NSObject<CBCentralManagerDelegate>
+@property(atomic) BOOL reported;
+@end
+@implementation TextRadio
+-(void)centralManagerDidUpdateState:(CBCentralManager *)central {self.reported=YES;}
+@end
 int btOpen(char *address,int port){
  @autoreleasepool{
+    if(port<1 || port>30)return -1;
+    // IOBluetooth can already report ON while the underlying CoreBluetooth
+    // manager still rejects opens. Let both stacks deliver their callbacks.
+    TextRadio *radio=[[[TextRadio alloc] init] autorelease];
+    CBCentralManager *manager=[[[CBCentralManager alloc] initWithDelegate:radio queue:nil
+        options:@{CBCentralManagerOptionShowPowerAlertKey:@NO}] autorelease];
+    [IOBluetoothDevice pairedDevices];
+    double limit=NSProcessInfo.processInfo.systemUptime+3.0;
+    while(NSProcessInfo.processInfo.systemUptime<limit){
+        if(radio.reported && manager.state!=CBManagerStateUnknown && manager.state!=CBManagerStateResetting)break;
+        @autoreleasepool { CFRunLoopRunInMode(kCFRunLoopDefaultMode,.05,false); }
+    }
+    if(!radio.reported || manager.state!=CBManagerStatePoweredOn)return -4;
+    // Classic peer registration has its own run-loop turn after poweredOn.
+    // This runs once per fresh link, never for a switch on a live link.
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode,.35,false);
     IOBluetoothDevice *device=[IOBluetoothDevice deviceWithAddressString:[NSString stringWithUTF8String:address]];
-    if(!device || !device.isPaired || port<1 || port>30)return -1;
+    if(!device || !device.isPaired)return -1;
+    if(manager.state!=CBManagerStatePoweredOn)return -4;
     int fds[2];
     if(socketpair(AF_UNIX,SOCK_STREAM,0,fds))return -2;
     sink=fds[1];

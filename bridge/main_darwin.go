@@ -2,7 +2,7 @@ package main
 
 /*
 #cgo CFLAGS: -fblocks -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Foundation -framework IOBluetooth -framework CoreFoundation
+#cgo LDFLAGS: -framework Foundation -framework IOBluetooth -framework CoreBluetooth -framework CoreFoundation
 #include <stdlib.h>
 int btOpen(char*, int);
 int btSend(void*, int);
@@ -108,13 +108,16 @@ func run() (result, error) {
 	}
 	addr := C.CString(q.Address)
 	defer C.free(unsafe.Pointer(addr))
-	timeout := time.AfterFunc(15*time.Second, func() { os.Exit(2) })
+	timeout := time.AfterFunc(18*time.Second, func() { os.Exit(2) })
 	fd := C.btOpen(addr, C.int(q.Port))
 	if fd < 0 {
 		if fd == -1 {
 			return res, errors.New("请在系统蓝牙设置里配对这两台电脑")
 		}
 		res.Retry = true
+		if fd == -4 {
+			return res, errors.New("Mac 蓝牙尚未就绪，请检查蓝牙开关与权限")
+		}
 		return res, errors.New("文字通道未连上 · 请打开 Windows 接收端")
 	}
 	f := os.NewFile(uintptr(fd), "rfcomm")

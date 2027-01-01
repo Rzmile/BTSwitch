@@ -90,6 +90,7 @@ static NSDictionary *loadPair(void){
 @property NSInteger previous;
 @property BOOL inWindows,configuring,paused,legacy,searching,portChanged,loading;
 @property NSUInteger epoch,retries,searchAttempts;
+@property NSTimeInterval writeTestDeadline;
 @property(strong) TextLink *link;
 @property(strong) NSMenuItem *autoItem;
 @property(copy) void (^waitForLink)(NSDictionary*);
@@ -102,7 +103,7 @@ static NSDictionary *loadPair(void){
     if(![[d stringForKey:@"TextHealth"] isEqual:status])[d setObject:status forKey:@"TextHealth"];
 }
 - (void)stopLink {
-    ++self.epoch;self.waitForLink=nil;
+    ++self.epoch;self.waitForLink=nil;self.writeTestDeadline=0;
     [self.link stop];
 }
 - (void)retryLink {
@@ -113,6 +114,34 @@ static NSDictionary *loadPair(void){
         if(self.epoch==epoch&&!self.worker&&!self.link.task&&!self.configuring&&!self.paused)
             [self connectKnown];
     });
+}
+// Opt-in diagnostic only. A normal launch, menu test, reconnect or new
+// pairing must never replace Windows clipboard contents with a test marker.
+- (void)checkWindowsWrite {
+    NSTimeInterval deadline=self.writeTestDeadline;self.writeTestDeadline=0;
+    if(!deadline||NSProcessInfo.processInfo.systemUptime>deadline||self.inWindows||
+       self.paused||self.configuring||!self.pair||!self.link.ready||self.link.reply)return;
+    NSPasteboard *probe=[NSPasteboard pasteboardWithUniqueName];
+    NSInteger before=probe.changeCount;
+    [probe clearContents];
+    [probe setString:@"BTSwitch 同步测试 4827" forType:NSPasteboardTypeString];
+    NSString *sample=[copiedText(probe,before,NULL) copy];
+    [probe releaseGlobally];
+    if(![sample isEqual:@"BTSwitch 同步测试 4827"])return;
+    NSDictionary *q=@{@"Op":@"enter",@"Session":NSUUID.UUID.UUIDString,@"Text":sample};
+    self.configuring=YES;
+    NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
+    [self transfer:q completion:^(NSDictionary *reply){
+        self.configuring=NO;
+        NSString *error=reply[@"Error"];
+        if(error.length){
+            [self health:@"Windows 测试写入未确认"];
+            [self show:error mark:@"!"];return;
+        }
+        NSInteger ms=(NSInteger)((NSProcessInfo.processInfo.systemUptime-start)*1000);
+        NSString *status=[NSString stringWithFormat:@"Windows 已确认写入测试文字 · %ld ms",(long)ms];
+        [self health:status];[self show:status mark:@"✓"];
+    }];
 }
 - (void)connectKnown {
     if(!self.pair||self.paused||self.link.task||self.legacy||self.configuring||self.worker)return;
@@ -126,7 +155,8 @@ static NSDictionary *loadPair(void){
         if(!a||a.epoch!=epoch)return;
         void (^waiting)(NSDictionary*)=a.waitForLink;a.waitForLink=nil;
         if([reply[@"Error"] length]){
-            [a health:@"连接失败"];
+            [a health:[reply[@"Retry"] boolValue]?@"蓝牙文字通道未连接":@"文字连接验证失败"];
+            a.writeTestDeadline=0;
             if(waiting){NSMutableDictionary *failure=reply.mutableCopy;failure[@"NotSent"]=@YES;waiting(failure);}
             else [a show:reply[@"Error"] mark:@"!"];
             if([reply[@"Retry"] boolValue]){
@@ -141,6 +171,7 @@ static NSDictionary *loadPair(void){
         [a health:a.legacy?@"已验证 · 旧接收端":@"已连接"];
         if(!waiting)[a show:a.legacy?@"文字已验证 · 请更新 Windows 端以保持连接":@"文字剪贴板 · 已连接，切换时同步" mark:@""];
         else waiting(reply);
+        if(!waiting&&a.writeTestDeadline)[a checkWindowsWrite];
     } lost:^{
         ClipboardBridge *a=weak;
         if(!a||a.epoch!=epoch)return;
@@ -205,8 +236,11 @@ static NSDictionary *loadPair(void){
     }
     if(!sender&&[prefs boolForKey:@"TextAutoOff"])return;
     NSMutableArray *computers=[NSMutableArray new];
+    NSMutableSet *seen=[NSMutableSet set];
     for(IOBluetoothDevice *d in [IOBluetoothDevice pairedDevices]){
-        if(d.addressString.length&&d.deviceClassMajor==kBluetoothDeviceClassMajorComputer)[computers addObject:d];
+        NSString *addr=d.addressString.uppercaseString;
+        if(!addr.length || d.deviceClassMajor!=kBluetoothDeviceClassMajorComputer || [seen containsObject:addr])continue;
+        [seen addObject:addr];[computers addObject:d];
     }
     if(!computers.count){
         self.info.title=@"文字 · 请先在系统蓝牙中配对电脑";return;
@@ -333,6 +367,8 @@ static NSDictionary *loadPair(void){
     self.forget=[menu addItemWithTitle:@"关闭文字同步并忘记配对" action:@selector(disable:) keyEquivalent:@""];
     self.forget.target=self;
     if([NSUserDefaults.standardUserDefaults boolForKey:@"TextPairEnabled"]){
+        if([NSProcessInfo.processInfo.arguments containsObject:@"--test-windows-write"])
+            self.writeTestDeadline=NSProcessInfo.processInfo.systemUptime+120;
         [self restorePair];
     }else{
         [self updateMenu];
@@ -471,6 +507,7 @@ static NSDictionary *loadPair(void){
 }
 
 - (void)enterWindows {
+    self.writeTestDeadline=0;
     if(!self.pair||self.paused||self.configuring){self.inWindows=YES;return;}
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
     if(self.worker||(self.link.ready&&self.link.reply))[self cancel];

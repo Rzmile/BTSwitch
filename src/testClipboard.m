@@ -20,6 +20,10 @@ static void put(NSPasteboard *p,NSString *text,NSString *other){
 - (void)connectKnown {self.attempted=YES;}
 - (NSPasteboard*)board { return self.mockBoard; }
 - (void)show:(NSString*)msg mark:(NSString*)mark {self.mark=mark;}
+- (void)transfer:(NSDictionary*)q completion:(void(^)(NSDictionary*))done {
+    if(self.link.ready){[self invoke:q completion:done];return;}
+    [super transfer:q completion:done];
+}
 - (void)invoke:(NSDictionary*)request completion:(void(^)(NSDictionary*))done {
     [self.calls addObject:request];
     if(self.simulateRace)put(self.mockBoard,@"local update",nil);
@@ -87,6 +91,18 @@ int main(void){@autoreleasepool{
     assert(!b.calls.lastObject[@"Text"]);
     [b cancel];[b returnMac];assert(b.calls.count==calls+1);
     [NSUserDefaults.standardUserDefaults removeObjectForKey:@"TextPairPaused"];
+    TestSwitch *probe=[TestSwitch new];
+    probe.pair=@{};probe.link=[TextLink new];probe.link.ready=YES;
+    probe.calls=[NSMutableArray new];
+    [probe checkWindowsWrite];assert(!probe.calls.count);
+    probe.writeTestDeadline=NSProcessInfo.processInfo.systemUptime+10;
+    probe.paused=YES;
+    [probe checkWindowsWrite];assert(!probe.calls.count&&!probe.writeTestDeadline);
+    probe.paused=NO;
+    probe.writeTestDeadline=NSProcessInfo.processInfo.systemUptime+10;
+    [probe checkWindowsWrite];[probe checkWindowsWrite];
+    assert(probe.calls.count==1&&[probe.calls.firstObject[@"Text"] isEqual:@"BTSwitch 同步测试 4827"]);
+    puts("PASS startup write probe is explicit, one-shot and synthetic");
     TestSwitch *deferred=[TestSwitch new];
     [deferred restorePair];assert(deferred.loading&&!deferred.configuring);
     NSDate *until=[NSDate dateWithTimeIntervalSinceNow:2];
