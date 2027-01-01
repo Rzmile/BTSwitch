@@ -6,7 +6,7 @@ Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and releas
 
 BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. Version 1.10.1 adds optional Bluetooth clipboard synchronization.
 
-[Download macOS universal](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-SHA256.txt)
+[Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-SHA256.txt)
 
 Use Mac build 24 with the portable Windows 1.10.1 receiver. The Windows executable is unsigned. If you already have that receiver, only the Mac app needs updating.
 

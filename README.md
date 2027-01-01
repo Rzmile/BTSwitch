@@ -2,7 +2,7 @@
 
 **BTSwitch 1.10.1** 支持[蓝牙文字剪贴板](#可选的蓝牙文字剪贴板)和松键后状态补发。已有 1.10.1 的用户请确认 Mac 使用构建 24，Windows 接收端可继续使用。
 
-[下载 macOS 通用版](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-macOS.zip) · [下载 Windows x64 免安装版](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-Windows-x64.zip) · [SHA-256 校验值](https://github.com/Rzmile/BTSwitch/raw/refs/heads/main/downloads/BTSwitch-1.10.1-SHA256.txt)
+[下载 macOS 通用版](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-macOS.zip) · [下载 Windows x64 免安装版](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-Windows-x64.zip) · [SHA-256 校验值](https://github.com/Rzmile/BTSwitch/releases/download/v1.10.1/BTSwitch-1.10.1-SHA256.txt)
 
 [历史版本](https://github.com/Rzmile/BTSwitch/releases) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
