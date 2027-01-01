@@ -4,6 +4,8 @@
 
 [下载 macOS 通用版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-macOS.zip) · [下载 Windows x64 免安装版](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 校验值](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-SHA256.txt)
 
+当前下载为 Beta 1。主分支源码另含重连期间的图片同步修复和大图内存优化。
+
 [历史版本](https://github.com/Rzmile/BTSwitch/releases) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
 A macOS menu bar companion for BT Remote. Press **Control + Option** to switch your Mac keyboard and pointer between macOS and Windows over Bluetooth.
@@ -36,7 +38,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 首次同意前不传剪贴板内容。只用键鼠时，继续按原方式使用，Windows 不需要运行额外程序。若要让新复制的文字或图片随切换一起过去，请使用配套的 Windows x64 便携接收端，无需管理员权限或安装运行库。
 
 1. **配对电脑**。保留原来的 BT Remote 键鼠配对，再确认 Mac 和 Windows 在系统蓝牙中已配对，并能建立经典蓝牙 RFCOMM 连接。低功耗键鼠能用不代表文字通道可用。
-2. **启动两端**。Windows 10/11 x64 先关闭旧窗口，解压 `BTSwitch-1.11.0-Windows-x64.zip` 并运行 `BTSwitch-Windows.exe`，然后打开 Mac 版。Windows 接收端未签名。保留 1.10.0 配对记录的用户会自动连接。窗口可最小化，M 回车显示内存。
+2. **启动两端**。Windows 10/11 x64 先关闭旧窗口，解压 `BTSwitch-1.11.0-Windows-x64.zip` 并运行 `BTSwitch-Windows.exe`，然后打开 Mac 版。Windows 接收端未签名。保留原有配对记录即可自动连接。窗口可最小化，M 回车显示内存。
 3. **首次连接**。Mac 会在系统已配对的电脑里查找接收端。发现唯一一台后，核对两端提示并同意，无需抄通道和配对码。若未发现，点“自动查找 Windows 接收端”。多台候选、系统未发布服务或只有一端保留旧记录时，用“备用 · 手动配对剪贴板…”并在 Windows 输入 P 回车查看备用码。请勿分享配对码或截图。
 4. **查看连接**。看到“已连接 · 切换时同步文字和图片”后再复制。菜单中的“测试文字连接（不传内容）”检查当前链路，“最近同步”显示两个方向最近一次成功的耗时。中断后自动重试，超过次数后在下次切换或点测试时重连。只验证连接时不会读取文字。
 
@@ -53,7 +55,7 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 
 文字和图片通过经典蓝牙和双向认证的 TLS 1.3 传输，无需校园网互通、热点或云服务器。Mac 把配对配置放在钥匙串中，Windows 使用当前用户的 DPAPI。应用不记录文字历史、不向网盘写入剪贴板内容。1.11.0 两端复用同一条加密连接，Mac 保持一个文字助手，暂停或退出时断开。首次自动配对在系统已认证并加密的蓝牙通道上经确认生成全新凭据，已保存的密钥不会下发。Windows 窗口等待蓝牙连接，不做剪贴板轮询，日常同步只刷新一行状态。其他剪贴板软件仍可能读取系统中的文字。
 
-已在一组配对电脑上验证 Windows 复制的文字原样到达 Mac，以及 Windows 接收端确认写入 Mac 发出的文字。不同蓝牙适配器的表现可能不同。参见[实机记录与仿真测试](docs/text-clipboard.md)。
+一组配对电脑用 169 KB 合成图实测，单向传输约需 5～6 秒。测速只验证数据往返，不包含图片编码和粘贴。不同蓝牙适配器的表现可能不同。参见[实机记录与仿真测试](docs/text-clipboard.md)。
 
 ## 日常操作
 
@@ -93,7 +95,7 @@ bash 安装.command     # 运行测试、编译并安装，不覆盖已有应用
 
 ## 维护提示
 
-- [ClipboardBridge.h](src/ClipboardBridge.h) 处理切换、暂停和 Mac 剪贴板。[wire.go](bridge/wire.go) 处理会话与文字协议。
+- [ClipboardBridge.h](src/ClipboardBridge.h) 处理切换、暂停和 Mac 剪贴板。[wire.go](bridge/wire.go) 处理会话与文字协议，[imagewire.go](bridge/imagewire.go) 处理图片传输与测速。
 
 - [BTSwitch.m](src/BTSwitch.m) 负责读辅助功能树、校验接收端、切换焦点和处理退出。上游更新后可先检查这里的控件标签。
 - [Rules.h](src/Rules.h)、[Chord.h](src/Chord.h)、[Guard.h](src/Guard.h) 分别处理目标判断、修饰键序列及转发保护。设备别名只是筛选条件，不能证明设备身份。

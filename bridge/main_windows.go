@@ -178,6 +178,9 @@ func available(kind uintptr) bool {
 	return r != 0
 }
 func dataPrefix(kind uintptr, limit int) ([]byte, error) {
+	return clipboardBytes(kind, limit, true)
+}
+func clipboardBytes(kind uintptr, limit int, prefix bool) ([]byte, error) {
 	h, _, _ := clipData.Call(kind)
 	if h == 0 {
 		return nil, errUnavailable
@@ -187,6 +190,9 @@ func dataPrefix(kind uintptr, limit int) ([]byte, error) {
 		return nil, errUnavailable
 	}
 	if size > uintptr(limit) {
+		if !prefix {
+			return nil, errPicture
+		}
 		size = uintptr(limit)
 	}
 	p, _, _ := lockGlobal.Call(h)

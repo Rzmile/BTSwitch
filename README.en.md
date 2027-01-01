@@ -8,6 +8,8 @@ BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https:/
 
 [Download macOS universal](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-macOS.zip) · [Download Windows x64](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-Windows-x64.zip) · [SHA-256 checksums](https://github.com/Rzmile/BTSwitch/releases/download/v1.11.0-beta.1/BTSwitch-1.11.0-SHA256.txt)
 
+The downloads are Beta 1. The main branch also handles pending images during reconnection and reduces temporary memory for large images.
+
 Beta 1 requires Mac build 25 and the portable Windows 1.11.0 receiver for pictures. Existing pairings still work. The Windows executable is unsigned.
 
 ## First run

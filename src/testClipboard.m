@@ -64,6 +64,14 @@ int main(void){@autoreleasepool{
     NSData *samplePNG=pictureSample();
     assert(encodePicture(samplePNG).length&&!encodePicture([NSData data]));
     NSBitmapImageRep *sampleRep=[NSBitmapImageRep imageRepWithData:samplePNG];
+    assert(!pictureBytes(sampleRep.CGImage,NO,1024));
+    assert(pictureBytes(sampleRep.CGImage,NO,pictureLimit).length>1024);
+    NSMutableData *buffer=[NSMutableData data];
+    PictureOutput limited={buffer,8,NO};
+    appendPicture(&limited,"12345678",8);
+    assert(buffer.length==8&&!limited.overflow);
+    appendPicture(&limited,"9",1);
+    assert(buffer.length==8&&limited.overflow);
     NSData *jpeg=encodePicture([sampleRep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{}]);
     assert(jpeg.length&&((const uint8_t*)jpeg.bytes)[0]==0xff);
     assert(installPicture(pb,pb.changeCount,jpeg)&&!pictureType(pb));

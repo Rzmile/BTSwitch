@@ -128,10 +128,13 @@ func pixel(src image.Image, x, y int) (uint32, uint32, uint32, uint32) {
 	return src.At(x, y).RGBA()
 }
 
-type cappedPNG struct{ bytes.Buffer }
+type cappedPNG struct {
+	bytes.Buffer
+	limit int
+}
 
 func (p *cappedPNG) Write(b []byte) (int, error) {
-	if p.Len()+len(b) > maxPicture {
+	if len(b) > p.limit-p.Len() {
 		return 0, errPicture
 	}
 	return p.Buffer.Write(b)
@@ -157,10 +160,14 @@ func encodePicture(raw []byte, isPNG bool) ([]byte, error) {
 		opaque = v.Opaque()
 	}
 	if validPixels(w, h) {
-		var p cappedPNG
+		p := cappedPNG{limit: maxPicture}
+		// Stop encoding once this opaque image would fall back to JPEG.
+		if opaque {
+			p.limit = 700 << 10
+		}
 		encoder := png.Encoder{CompressionLevel: png.BestSpeed}
 		err = encoder.Encode(&p, src)
-		if err == nil && (!opaque || p.Len() <= 700<<10) {
+		if err == nil {
 			return p.Bytes(), nil
 		}
 	}
@@ -177,6 +184,11 @@ func encodePicture(raw []byte, isPNG bool) ([]byte, error) {
 			}
 		}
 		src = small
+	} else if pixels, ok := src.(*image.NRGBA); ok {
+		// All alpha bytes are 255 here. RGBA and NRGBA have identical
+		// storage in this case, and jpeg.Encode can read RGBA directly
+		// instead of allocating a color interface for each pixel.
+		src = &image.RGBA{Pix: pixels.Pix, Stride: pixels.Stride, Rect: pixels.Rect}
 	}
 	var out bytes.Buffer
 	if jpeg.Encode(&out, src, &jpeg.Options{Quality: 80}) != nil || out.Len() > maxPicture {

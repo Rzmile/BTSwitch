@@ -296,12 +296,15 @@ static NSDictionary *loadPair(void){
                 [prefs setBool:YES forKey:@"TextPairEnabled"];
                 [prefs removeObjectForKey:@"TextAutoOff"];[prefs removeObjectForKey:@"TextPairPaused"];
                 [self health:@"已连接"];[self updateMenu];
-                [self show:@"文字已连接，请复制新文字后切换" mark:@"✓"];
+                [self show:self.link.supportsImages?@"已连接 · 切换时同步文字和图片":@"已连接 · 仅文字，图片需更新 Windows" mark:@"✓"];
             } lost:^{[self health:@"连接断开"];[self retryLink];}];
         }];
     }
 }
 - (void)transfer:(NSDictionary*)q completion:(void(^)(NSDictionary*))done {
+    if(q[@"Image"]&&(!self.link.ready||self.legacy||self.paused||!self.pair)){
+        done(@{@"Error":@"图片连接已断开，请重新复制"});return;
+    }
     if(!self.link||self.legacy||self.paused||!self.pair){[self invoke:q completion:done];return;}
     if(!self.link.ready){
         if(self.waitForLink){done(@{@"Error":@"文字连接尚未就绪"});return;}
@@ -320,9 +323,9 @@ static NSDictionary *loadPair(void){
         if([reply[@"Error"] length]){
             [self health:@"同步失败"];[self retryLink];
         }else if([q[@"Op"] isEqual:@"enter"]){
-            [self health:q[@"Image"]?@"图片发送成功":[q[@"Text"] length]?@"发送成功":@"无新文字，已建立回传会话"];
+            [self health:q[@"Image"]?@"图片发送成功":[q[@"Text"] length]?@"发送成功":@"无新内容，已建立回传会话"];
         }else if([q[@"Op"] isEqual:@"return"]){
-            [self health:reply[@"Image"]?@"收到图片":[reply[@"Text"] length]?@"收到新文字":@"Windows 无新文字"];
+            [self health:reply[@"Image"]?@"收到图片":[reply[@"Text"] length]?@"收到新文字":@"Windows 无新内容"];
         }
         done(reply);
     }];
@@ -553,7 +556,7 @@ static NSDictionary *loadPair(void){
     self.writeTestDeadline=0;
     if(!self.pair||self.paused||self.configuring){self.inWindows=YES;return;}
     NSTimeInterval start=NSProcessInfo.processInfo.systemUptime;
-    if(self.worker||(self.link.ready&&self.link.reply))[self cancel];
+    if(self.worker||self.waitForLink||(self.link.ready&&self.link.reply))[self cancel];
     self.inWindows=YES;
     self.session=NSUUID.UUID.UUIDString;
     NSPasteboard *pb=self.board;
@@ -563,30 +566,59 @@ static NSDictionary *loadPair(void){
     NSString *text=kind?nil:copiedText(pb,self.previous,&skip);
     if(pb.changeCount!=snapshot){kind=nil;text=nil;skip=@"复制内容已变化，未发送";}
     self.previous=snapshot;
-    if(kind&&self.link.supportsImages&&!self.preparing){
-        self.preparing=YES;
-        NSString *session=self.session,*name=pb.name;
-        [self show:@"正在处理图片" mark:@"…"];
-        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
-            @autoreleasepool {
-                NSPasteboard *source=[NSPasteboard pasteboardWithName:name];
-                NSData *image=nil;
-                if(source.changeCount==snapshot&&[pictureType(source) isEqual:kind]){
-                    NSData *data=[source.pasteboardItems.firstObject dataForType:kind];
-                    if(source.changeCount==snapshot)image=encodePicture(data);
-                }
-                dispatch_async(dispatch_get_main_queue(),^{
-                    self.preparing=NO;
-                    if(self.session!=session||!self.inWindows)return;
-                    BOOL ok=image.length&&pb.changeCount==snapshot;
-                    [self sendText:nil image:ok?image:nil skip:ok?nil:@"图片过大、无效或已变化" snapshot:snapshot start:start];
-                });
-            }
-        });
+    if(!kind){
+        [self sendText:text image:nil skip:skip snapshot:snapshot start:start];
         return;
     }
-    if(kind)skip=@"图片未发送 · 请等待两端图片版连接";
-    [self sendText:text image:nil skip:skip snapshot:snapshot start:start];
+    // A reconnect has no capabilities yet. Retain only the type and change
+    // count until the authenticated peer is ready. Never replay a sent image.
+    if(self.link&&!self.link.ready&&!self.legacy){
+        [self show:@"正在连接，等待发送图片" mark:@"…"];
+        NSString *session=self.session;
+        __weak ClipboardBridge *weak=self;
+        self.waitForLink=^(NSDictionary *reply){
+            ClipboardBridge *a=weak;
+            if(!a||a.session!=session||!a.inWindows)return;
+            if([reply[@"Error"] length]){
+                a.session=nil;
+                [a show:reply[@"Error"] mark:@"!"];return;
+            }
+            [a preparePicture:kind snapshot:snapshot start:start];
+        };
+        if(!self.link.task)[self connectKnown];
+        return;
+    }
+    [self preparePicture:kind snapshot:snapshot start:start];
+}
+- (void)preparePicture:(NSString*)kind snapshot:(NSInteger)snapshot start:(NSTimeInterval)start {
+    NSPasteboard *pb=self.board;
+    NSString *skip=nil;
+    if(pb.changeCount!=snapshot)skip=@"复制内容已变化，未发送";
+    else if(!self.link.supportsImages)skip=@"仅文字连接 · 请更新 Windows 接收端";
+    else if(self.preparing)skip=@"上张图片处理中，请重新复制";
+    if(skip){
+        [self sendText:nil image:nil skip:skip snapshot:snapshot start:start];
+        return;
+    }
+    self.preparing=YES;
+    NSString *session=self.session,*name=pb.name;
+    [self show:@"正在处理图片" mark:@"…"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
+        @autoreleasepool {
+            NSPasteboard *source=[NSPasteboard pasteboardWithName:name];
+            NSData *image=nil;
+            if(source.changeCount==snapshot&&[pictureType(source) isEqual:kind]){
+                NSData *data=[source.pasteboardItems.firstObject dataForType:kind];
+                if(source.changeCount==snapshot)image=encodePicture(data);
+            }
+            dispatch_async(dispatch_get_main_queue(),^{
+                self.preparing=NO;
+                if(self.session!=session||!self.inWindows)return;
+                BOOL ok=image.length&&pb.changeCount==snapshot;
+                [self sendText:nil image:ok?image:nil skip:ok?nil:@"图片过大、无效或已变化" snapshot:snapshot start:start];
+            });
+        }
+    });
 }
 - (void)sendText:(NSString*)text image:(NSData*)image skip:(NSString*)skip snapshot:(NSInteger)snapshot start:(NSTimeInterval)start {
     NSPasteboard *pb=self.board;

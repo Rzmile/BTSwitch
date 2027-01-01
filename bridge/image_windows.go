@@ -37,12 +37,9 @@ func (w winClip) readPicture(base uint32) ([]byte, error) {
 			if isPNG {
 				limit = 16 << 20
 			}
-			b, e := dataPrefix(kind, limit+1)
+			b, e := clipboardBytes(kind, limit, false)
 			if e != nil {
 				return e
-			}
-			if len(b) > limit {
-				return errPicture
 			}
 			raw = b
 			break

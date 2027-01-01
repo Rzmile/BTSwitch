@@ -16,18 +16,36 @@ static CGImageRef pictureThumbnail(CGImageSourceRef source,NSInteger edge){
         (__bridge id)kCGImageSourceThumbnailMaxPixelSize:@(edge)};
     return CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)options);
 }
-static NSData *pictureBytes(CGImageRef image,BOOL jpeg){
+// ImageIO can produce many MiB for a noisy screenshot. Once over budget,
+// discard subsequent chunks instead of growing the buffer just to reject it.
+typedef struct {
+    __unsafe_unretained NSMutableData *data;
+    NSUInteger limit;
+    BOOL overflow;
+} PictureOutput;
+static size_t appendPicture(void *context,const void *bytes,size_t count){
+    PictureOutput *out=context;
+    if(count>out->limit-out->data.length)out->overflow=YES;
+    if(!out->overflow)[out->data appendBytes:bytes length:count];
+    return count;
+}
+static NSData *pictureBytes(CGImageRef image,BOOL jpeg,NSUInteger limit){
     if(!image)return nil;
     NSMutableData *out=[NSMutableData data];
-    CGImageDestinationRef dest=CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out,
+    PictureOutput buffer={out,limit,NO};
+    CGDataConsumerCallbacks callbacks={appendPicture,NULL};
+    CGDataConsumerRef consumer=CGDataConsumerCreate(&buffer,&callbacks);
+    if(!consumer)return nil;
+    CGImageDestinationRef dest=CGImageDestinationCreateWithDataConsumer(consumer,
         jpeg?CFSTR("public.jpeg"):CFSTR("public.png"),1,NULL);
+    CGDataConsumerRelease(consumer);
     if(!dest)return nil;
     NSDictionary *options=jpeg?@{(__bridge id)kCGImageDestinationLossyCompressionQuality:@0.8,
         (__bridge id)kCGImageDestinationBackgroundColor:(__bridge id)CGColorGetConstantColor(kCGColorWhite)}:nil;
     CGImageDestinationAddImage(dest,image,(__bridge CFDictionaryRef)options);
     BOOL ok=CGImageDestinationFinalize(dest);
     CFRelease(dest);
-    return ok&&out.length<=pictureLimit?out:nil;
+    return ok&&!buffer.overflow&&out.length?out:nil;
 }
 static NSData *encodePicture(NSData *input){
     if(!input.length||input.length>64*1024*1024)return nil;
@@ -42,13 +60,13 @@ static NSData *encodePicture(NSData *input){
         BOOL photo=type&&(CFEqual(type,CFSTR("public.jpeg"))||CFEqual(type,CFSTR("public.heic")));
         if(!photo&&w*h<=4096*2160&&MAX(w,h)<=8192){@autoreleasepool {
             CGImageRef cg=pictureThumbnail(source,MAX(w,h));
-            NSData *png=pictureBytes(cg,NO);
-            if(png.length&&(png.length<=700*1024||[props[(__bridge id)kCGImagePropertyHasAlpha] boolValue]))result=png;
+            BOOL alpha=[props[(__bridge id)kCGImagePropertyHasAlpha] boolValue];
+            result=pictureBytes(cg,NO,alpha?pictureLimit:700*1024);
             CGImageRelease(cg);
         }}
         if(!result){
             CGImageRef cg=pictureThumbnail(source,1920);
-            result=pictureBytes(cg,YES);
+            result=pictureBytes(cg,YES,pictureLimit);
             CGImageRelease(cg);
         }
     }
@@ -70,7 +88,7 @@ static NSData *pictureSample(void){
     }
     CGImageRef sample=CGBitmapContextCreateImage(ctx);
     CGContextRelease(ctx);
-    NSData *data=pictureBytes(sample,NO);
+    NSData *data=pictureBytes(sample,NO,pictureLimit);
     CGImageRelease(sample);
     return data;
 }

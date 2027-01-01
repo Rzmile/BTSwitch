@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"net"
 	"testing"
@@ -73,6 +74,57 @@ func TestPictureDIB(t *testing.T) {
 		t.Fatal("accepted incomplete png")
 	}
 }
+func TestPNGBudget(t *testing.T) {
+	p := cappedPNG{limit: 8}
+	if n, e := p.Write([]byte("12345678")); n != 8 || e != nil {
+		t.Fatal(n, e)
+	}
+	if n, e := p.Write([]byte("9")); n != 0 || !errors.Is(e, errPicture) || p.Len() != 8 {
+		t.Fatal("accepted excess bytes")
+	}
+	// Transparent images retain the larger PNG budget instead of becoming JPEG.
+	original := testPNG(t, 650, 420)
+	img, e := png.Decode(bytes.NewReader(original))
+	if e != nil {
+		t.Fatal(e)
+	}
+	rgba := img.(*image.RGBA)
+	rgba.SetRGBA(0, 0, color.RGBA{})
+	var input bytes.Buffer
+	if e := png.Encode(&input, rgba); e != nil {
+		t.Fatal(e)
+	}
+	out, e := encodePicture(input.Bytes(), true)
+	if e != nil || len(out) <= 700<<10 || len(out) > maxPicture {
+		t.Fatal(len(out), e)
+	}
+	result, e := png.Decode(bytes.NewReader(out))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, _, _, a := result.At(0, 0).RGBA(); a != 0 {
+		t.Fatal("alpha lost")
+	}
+}
+func TestOpaqueDIBPhoto(t *testing.T) {
+	raw, err := packDIB(testPNG(t, 720, 430))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := unpackDIB(bytes.Clone(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want bytes.Buffer
+	if err := jpeg.Encode(&want, ref, &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := encodePicture(raw, false)
+	if err != nil || !bytes.Equal(got, want.Bytes()) {
+		t.Fatal("opaque DIB JPEG changed", err)
+	}
+}
+
 func TestPhotoBound(t *testing.T) {
 	src := testPNG(t, 2420, 310)
 	b, e := encodePicture(src, true)

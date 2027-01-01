@@ -102,6 +102,11 @@ static void memoryTest(NSString *key) {
                     if(task.running){uint64_t sample=footprint(task.processIdentifier);if(sample>helper)helper=sample;}
                     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.004]];
                 }
+                if(client.worker||task.running||![client.last isEqual:@"✓"]){
+                    fprintf(stderr,"pass %d leg %d, worker=%d running=%d exit=%d mark=%s\n",
+                        pass,leg,client.worker!=nil,task.running,task.running?-1:task.terminationStatus,
+                        client.last.UTF8String);
+                }
                 assert(!client.worker&&!task.running&&[client.last isEqual:@"✓"]);
             }
         }
@@ -143,8 +148,11 @@ static void images(NSString *key){
     NSString *bench=[NSUserDefaults.standardUserDefaults stringForKey:@"ImageBenchmark"];
     printf("PASS echo without clipboard mutation: %s (%d progress updates)\n",bench.UTF8String,updates);
     for(int turn=0;turn<2;turn++){@autoreleasepool{
+        if(turn)[client stopLink];
         [simBoard clearContents];assert([simBoard setData:sample forType:NSPasteboardTypePNG]);
-        [client enterWindows];waitDone(client);
+        [client enterWindows];
+        if(turn)assert(client.waitForLink&&!client.preparing);
+        waitDone(client);
         assert([client.last isEqual:@"✓"]);
         [client returnMac];
         if(turn)put(@"keep me");
@@ -169,7 +177,19 @@ static void images(NSString *key){
     [client enterWindows];[client returnMac];waitDone(client);
     assert(!client.session&&!client.inWindows&&[simBoard dataForType:NSPasteboardTypePNG]);
     [client stopLink];
-    puts("PASS newer copy wins and immediate switch cancels image");
+    [simBoard clearContents];assert([simBoard setData:sample forType:NSPasteboardTypePNG]);
+    int before=updates;
+    [client enterWindows];assert(client.waitForLink);
+    put(@"changed during reconnect");waitDone(client);
+    assert(updates==before&&[client.last isEqual:@"–"]);
+    assert([[simBoard stringForType:NSPasteboardTypeString] isEqual:@"changed during reconnect"]);
+    [client cancel];[client stopLink];
+    [simBoard clearContents];assert([simBoard setData:sample forType:NSPasteboardTypePNG]);
+    [client enterWindows];assert(client.waitForLink);
+    [client returnMac];waitDone(client);
+    assert(!client.waitForLink&&!client.session&&!client.inWindows&&!client.link.task&&updates==before);
+    [client stopLink];
+    puts("PASS reconnect delivers pending image, newer copy wins, switch cancels pending and active preparation");
 }
 int main(void){
     @autoreleasepool {
