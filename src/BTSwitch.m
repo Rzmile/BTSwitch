@@ -3,6 +3,7 @@
 #include "Chord.h"
 #include "Guard.h"
 #include "WinMotion.h"
+#include "KeyRefresh.h"
 #include "Rules.h"
 #import "ClipboardBridge.h"
 #include <dlfcn.h>
@@ -420,6 +421,8 @@ static NSString *rateName(NSInteger hz) {
     __block id toggle=initial.toggle;
     __block unsigned cycle=0;
     __block BOOL peerOK=YES;
+    __block KeyRefresh refresh={.releases=hardwareReleases()};
+    BOOL recoverKeys=![NSUserDefaults.standardUserDefaults boolForKey:@"DisableKeyRefresh"];
     if(!quietSession && initial.minimized==0 && foreground(app)){
         id button=attr(initial.window,@"AXMinimizeButton");
         if(!button || !press(button))
@@ -449,7 +452,9 @@ static NSString *rateName(NSInteger hz) {
         NSPoint pos=[NSEvent mouseLocation];
         BOOL moved=fabs(pos.x-anchor.x)>1 || fabs(pos.y-anchor.y)>1;
         switch(guardPlan(on,[a ownsFocus:app],moved,peerOK)){
-            case Active:break;
+            case Active:
+                if(recoverKeys)refreshIfNeeded(&refresh,app.processIdentifier);
+                break;
             case Released:if(!peerOK)[a.clipboard cancel];[a returnToMac:app];break;
             case ReleaseForPointer:[a abortCapture:app reason:@"Mac 指针未锁定，已停止转发"];break;
             case ReleaseForFocus:[a abortCapture:app reason:@"前台应用已变化，已停止转发"];break;
@@ -619,6 +624,12 @@ static NSString *rateName(NSInteger hz) {
     }
     [self refreshRate];
 }
+- (void)toggleKeyRefresh:(NSMenuItem*)item {
+    if(self.watch || pending)return;
+    BOOL disable=item.state==NSControlStateValueOn;
+    [NSUserDefaults.standardUserDefaults setBool:disable forKey:@"DisableKeyRefresh"];
+    item.state=disable?NSControlStateValueOff:NSControlStateValueOn;
+}
 - (void)toggleQuiet:(NSMenuItem*)item {
     if(self.watch || pending)return;
     BOOL show=item.state==NSControlStateValueOn;
@@ -642,6 +653,10 @@ static NSString *rateName(NSInteger hz) {
     quiet.target=self;
     quiet.state=[NSUserDefaults.standardUserDefaults boolForKey:@"ShowRemoteWindow"]?NSControlStateValueOff:NSControlStateValueOn;
     [self addRates:menu];
+    NSMenuItem *refresh=[menu addItemWithTitle:@"松键后补发键盘状态" action:@selector(toggleKeyRefresh:) keyEquivalent:@""];
+    refresh.target=self;
+    refresh.state=[NSUserDefaults.standardUserDefaults boolForKey:@"DisableKeyRefresh"]?NSControlStateValueOff:NSControlStateValueOn;
+    refresh.toolTip=@"缓解蓝牙繁忙时的连续输入。仅在转发时尝试，下一次切换生效。";
     self.clipboard=[ClipboardBridge new];[self.clipboard attach:menu status:self.item];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"检查鼠标合并权限" action:@selector(requestMotion:) keyEquivalent:@""].target=self;

@@ -1,6 +1,8 @@
 # BTSwitch
 
-**1.10.0 本地试用版** 在已有键鼠切换上增加[可选的文字同步](#可选的蓝牙文字剪贴板)。试用包从本地构建，公开的 1.9.1 稳定版不包含这项功能。
+**1.10.0 分支试用版** 增加[蓝牙文字剪贴板](#可选的蓝牙文字剪贴板)和松键后状态补发。Mac 请使用此分支构建的 1.10.0，稳定版 1.9.1 不含上述功能。
+
+[下载 Windows x64 免安装包](https://github.com/Rzmile/BTSwitch/raw/refs/heads/feature/bluetooth-clipboard/downloads/BTSwitch-1.10.0-Windows-x64.zip) · 拉取此分支后也可直接解压 `downloads/` 中的 ZIP，运行 `BTSwitch-Windows.exe`。此版未签名。
 
 [下载现有稳定版](https://github.com/Rzmile/BTSwitch/releases/latest) · [English](README.en.md) · [反馈问题](https://github.com/Rzmile/BTSwitch/issues)
 
@@ -58,10 +60,13 @@ A macOS menu bar companion for BT Remote. Press **Control + Option** to switch y
 - 还原控制中心按钮时，在「快捷指令」中新建「键鼠开关」，添加「打开 App」动作并选择「键鼠开关.app」。如系统支持，在控制中心编辑控件，添加指向该快捷指令的控件。也可直接使用应用或双击 `键鼠开关.command`。
 - 在 Mac 侧点 **⇄ → Windows 鼠标频率**，可选 125、167（默认）、200、250 Hz 或不限频。下次切入 Windows 生效。167 Hz 约每 6 ms 合并一次移动。它只改变转发时的目标间隔，不修改硬件回报率，也不保证 Windows 实收频率。停手有拖尾时先试 125 Hz。
 
+- **松键后补发键盘状态** 默认开启，仅在 Windows 转发期间生效。复用已有的 150 ms 检查，按系统松键计数和修饰键状态请求 BT Remote 刷新当前按键，停止输入后最多重试两次。不读取具体键码，不模拟文字，不按超时清空正在长按的键。可在 ⇄ 菜单关闭，下次切换生效。
+
 ## 常见问题
 
 | 现象 | 检查项 |
 | --- | --- |
+| Windows 松键后仍连打 | 确认已开启松键补发，必要时改用 125 Hz。仍在连打时先按 ⌃⌥ 退出转发。补发依赖 BT Remote 已收到 Mac 的松键及系统允许事件发送，无法修复断链或捕获层漏掉的松键。 |
 | Win ? 或不切换 | 确认 Setup 已打开、没有弹窗、唯一的 Windows 已订阅并勾选。恢复时先用本机设备关闭 Direct Input。 |
 | 更换程序后失效 | 本地签名可能变化。核实应用来源，再在系统设置中移除失效的 BTSwitch 授权，重新添加应用程序目录中的新版。 |
 | Windows 搜不到 | 先看已有配对、蓝牙广播和连接状态。确认旧配对失效后再移除相应设备并重新配对，重新核对别名。 |

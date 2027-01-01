@@ -4,7 +4,9 @@
 
 Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and release **Control + Option** to switch to Windows. Repeat to return to the Mac. Each computer can stay on its own Wi-Fi network.
 
-BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. This local 1.10.0 preview adds optional Bluetooth clipboard synchronization.
+BTSwitch is an independent, unofficial menu bar companion to [BT Remote](https://github.com/jqssun/darwin-bt-remote). It uses macOS Accessibility to operate the Direct Input switch. BT Remote handles Bluetooth HID and is installed separately. For keyboard and pointer control alone, no Windows companion app is required. The 1.10.0 branch preview adds optional Bluetooth clipboard synchronization.
+
+[Download the portable Windows x64 receiver](https://github.com/Rzmile/BTSwitch/raw/refs/heads/feature/bluetooth-clipboard/downloads/BTSwitch-1.10.0-Windows-x64.zip) or unpack the ZIP in `downloads/` on this branch. This unsigned preview requires the matching 1.10.0 Mac build.
 
 ## First run
 
@@ -33,6 +35,7 @@ Windows x64 is cross-compiled and unsigned. An isolated Mac pasteboard and a sim
 
 - Use **⌃⌥** for normal switching. **键鼠开关** starts both apps or quits both if they are running. Return to the Mac before quitting. A full shutdown disconnects Bluetooth and can require pairing again.
 - On the Mac, choose **⇄ → Windows 鼠标频率**. Options are 125, 167 (default), 200, 250 Hz and unlimited. Changes take effect next time you switch to Windows. The default groups relative motion over approximately 6 ms. It leaves local mouse settings and the Bluetooth connection interval unchanged. Actual delivery rates vary. Try 125 Hz if the pointer trails behind.
+- **松键后补发键盘状态** is enabled by default. During Windows control, the existing 150 ms check detects releases from aggregate counts and modifier state. It requests up to two fresh keyboard reports from BT Remote without reading key codes or forcing held keys up. This can help when the last report is dropped. It requires permission to post events and cannot fix a lost connection or a release missed by BT Remote itself. Change it in the ⇄ menu before switching.
 - The helpers make no network requests and do not log typed text or pointer movements. They store preferences and a diagnostic status locally. Receiving devices and BT Remote are separate trust boundaries.
 
 ## Build from the repository
