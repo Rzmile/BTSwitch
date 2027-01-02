@@ -6,8 +6,8 @@ int main(void){@autoreleasepool{
     [NSApplication sharedApplication];
     Agent *a=[Agent new]; NSMenu *m=[NSMenu new];
     [a addRates:m];NSMenu *choices=a.rateRoot.submenu;
-    assert(choices.numberOfItems==5 && selectedHz()==167);
-    for(int n=0;n<5;n++){
+    assert(choices.numberOfItems==6 && selectedHz()==167);
+    for(int n=0;n<6;n++){
         NSMenuItem *item=[choices itemAtIndex:n];NSInteger hz=rateChoices()[n].integerValue;
         assert(item.tag==hz && item.target==a && item.action==@selector(chooseRate:));
         [a chooseRate:item];
@@ -19,5 +19,14 @@ int main(void){@autoreleasepool{
         assert([next.rateRoot.submenu itemAtIndex:n].state==NSControlStateValueOn);
     }
     [NSUserDefaults.standardUserDefaults removeObjectForKey:rateKey];
-    puts("PASS five rates, menu labels, selection, restore and default");
+    assert(isBluetoothTransport(kAudioDeviceTransportTypeBluetooth));
+    assert(isBluetoothTransport(kAudioDeviceTransportTypeBluetoothLE));
+    assert(!isBluetoothTransport(kAudioDeviceTransportTypeUSB));
+    assert(!isBluetoothTransport(kAudioDeviceTransportTypeBuiltIn));
+    NSMenuItem *audio=[NSMenuItem new];
+    assert(automaticAudio());
+    [a toggleAudio:audio];assert(!automaticAudio() && audio.state==NSControlStateValueOff);
+    [a toggleAudio:audio];assert(automaticAudio() && audio.state==NSControlStateValueOn);
+    [NSUserDefaults.standardUserDefaults removeObjectForKey:disableAudioKey];
+    puts("PASS six rates, menu restore, audio transport detection, preference");
 }return 0;}

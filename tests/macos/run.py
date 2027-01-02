@@ -29,6 +29,7 @@ def prepare(directory):
         "LSUIElement": True,
     }))
 
+    shutil.copyfile(SOURCE / "src/AudioRoute.h", src / "AudioRoute.h")
     shutil.copyfile(SOURCE / "src/TextLink.h", src / "TextLink.h")
     shutil.copyfile(SOURCE / "src/ClipboardImage.h", src / "ClipboardImage.h")
     header = (SOURCE / "src/ClipboardBridge.h").read_text()
@@ -75,7 +76,7 @@ def main():
         env.pop("BTS_SIM_RATE", None)
         env.pop("BTS_SIM_MEMORY", None)
         env.pop("BTS_SIM_PICTURES", None)
-        subprocess.run([runner], check=True, env=dict(env, BTS_SIM_PICTURES="1", BTS_SIM_RATE="100000"), timeout=75)
+        subprocess.run([runner], check=True, env=dict(env, BTS_SIM_PICTURES="1", BTS_SIM_RATE="100000"), timeout=130)
         subprocess.run([runner], check=True, env=env, timeout=85)
         if args.memory:
             subprocess.run([runner], check=True, env=dict(env, BTS_SIM_MEMORY="1"), timeout=260)

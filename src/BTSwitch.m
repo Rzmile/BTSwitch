@@ -3,6 +3,7 @@
 #include "Chord.h"
 #include "Guard.h"
 #include "WinMotion.h"
+#include "AudioRoute.h"
 #include "KeyRefresh.h"
 #include "Rules.h"
 #import "ClipboardBridge.h"
@@ -208,7 +209,11 @@ static BOOL foreground(NSRunningApplication *app) {
 - (BOOL)canBecomeKeyWindow{return YES;}
 - (BOOL)canBecomeMainWindow{return YES;}
 @end
-static NSArray<NSNumber *> *rateChoices(void) { return @[@125,@167,@200,@250,@0]; }
+static NSArray<NSNumber *> *rateChoices(void) { return @[@63,@125,@167,@200,@250,@0]; }
+static NSString *const disableAudioKey=@"DisableAudioPriority";
+static BOOL automaticAudio(void){
+    return ![NSUserDefaults.standardUserDefaults boolForKey:disableAudioKey];
+}
 static NSString *const rateKey=@"WinMotionHz";
 // 0 代表用户明确选择不限频。缺少值或档位无效时才用 167 Hz。
 static NSInteger selectedHz(void) {
@@ -220,6 +225,12 @@ static NSString *rateName(NSInteger hz) {
 }
 @interface Agent:NSObject <NSApplicationDelegate,NSMenuDelegate>{
     WinMotion motion;
+    NSInteger sessionBase;
+    BOOL audioRoute,voiceRoute;
+    double voiceUntil;
+    Recheck recheck;
+    NSTimer *recovery;
+    AudioObjectPropertyListenerBlock outputListener;
     Chord chord;
     BOOL pending,quietSession,locked;
     int cleanupLeft;
@@ -245,7 +256,7 @@ static NSString *rateName(NSInteger hz) {
 }
 - (void)showHelp:(id)sender{
     NSAlert *alert=[NSAlert new];alert.messageText=@"BTSwitch  ·  ⌃ + ⌥";
-    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 125、167、200、250 Hz 或不限频。默认 167 Hz，下一次切到 Windows 时生效。配对剪贴板后，复制新文字或图片再切换。Win✓ 时在 Windows 按 Ctrl+V，⇄✓ 时在 Mac 按 ⌘V。跳过文件。复制敏感内容前请暂停剪贴板同步。";
+    alert.informativeText=@"按住 Control 和 Option，再一起松开，就能切到已连接的 Windows。再按这两个键返回 Mac。\n\n保持 Bluetooth Remote 运行，Setup 内勾选自己的 Windows。切换时会自动取消 [Unknown] 的勾选。快捷键不负责蓝牙配对。\n\n默认不显示 BT Remote。菜单栏显示 Win 后即可操作。若遇到兼容问题，取消勾选“无窗口切换”。菜单「Windows 鼠标频率」可选 63、125、167、200、250 Hz 或不限频。默认 167 Hz。启用蓝牙音频优先时，蓝牙播放时临时降到 63 Hz，蓝牙麦克风运行时降到 40 Hz（不限频档除外），同时减慢图片传输。配对剪贴板后，复制新文字或图片再切换。Win✓ 时在 Windows 按 Ctrl+V，⇄✓ 时在 Mac 按 ⌘V。跳过文件。复制敏感内容前请暂停剪贴板同步。";
     [NSApp activateIgnoringOtherApps:YES];[alert runModal];
 }
 // 监听修饰键变化。切回 Mac 由 BT Remote 处理，避免在松键时重复触发。
@@ -267,7 +278,7 @@ static NSString *rateName(NSInteger hz) {
 // subscription. Never click Direct Input, pair a host or pick a device here.
 // 冷启动时等蓝牙订阅更新。限次重试，只允许取消多余的勾选，不代替用户选择接收端。
 - (void)checkStartup {
-    if(pending || self.watch || !permitted(NO))return;
+    if(pending || self.watch || recovery || !permitted(NO))return;
     NSRunningApplication *app=remote();
     if(!app){[self check:nil];return;}
     Screen *p=scan(app);
@@ -379,9 +390,9 @@ static NSString *rateName(NSInteger hz) {
     dispatch_async(dispatch_get_main_queue(),^{
         self->pending=NO;[self note:message];status(message);
         if(issue){
-            self.item.button.title=@"Win ?";
+            self.item.button.title=self->recovery?@"…":@"Win ?";
 
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(!self.watch && !self->pending){Screen *p=scan(remote());self.item.button.title=p && decide(p->s)==EnableInput?@"⇄":@"Win ?";}});
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(!self.watch && !self->pending && !self->recovery){Screen *p=scan(remote());self.item.button.title=p && decide(p->s)==EnableInput?@"⇄":@"Win ?";}});
         }
     });
 }
@@ -400,6 +411,54 @@ static NSString *rateName(NSInteger hz) {
     if(app.terminated)[self.clipboard cancel];else [self.clipboard returnMac];
     [self finish:used?@"已返回 Mac · 鼠标合并已停止":@"已返回 Mac" issue:NO];
 }
+// Never enter a session while a physical button is down. In particular,
+// don't carry a drag from a disconnected session into a new one.
+static BOOL buttonHeld(void){
+    for(CGMouseButton b=0;b<5;b++)
+        if(CGEventSourceButtonState(kCGEventSourceStateHIDSystemState,b))return YES;
+    return NO;
+}
+- (void)awaitPeer:(NSRunningApplication *)app {
+    [recovery invalidate];
+    recheck=(Recheck){.until=NSProcessInfo.processInfo.systemUptime+12};
+    self.item.button.title=@"…";
+    __weak Agent *weak=self;
+    __block BOOL declined=NO;
+    __block unsigned promptsLeft=3;
+    recovery=[NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer *t){
+        Agent *a=weak;
+        if(!a || t!=a->recovery){[t invalidate];return;}
+        double now=NSProcessInfo.processInfo.systemUptime;
+        if(app.terminated || a.watch || now>=a->recheck.until){
+            [t invalidate];a->recovery=nil;
+            if(!a.watch){a.item.button.title=@"Win ?";[a note:@"请检查 Windows 连接，再按 ⌃⌥"];}
+            return;
+        }
+        if(a->pending)return;
+        Screen *p=scan(app);
+        // Same narrowly matched 'Not Now' as on startup. Never accept a
+        // new device or enable forwarding based on a reconnect notification.
+        if(promptsLeft && (!p || p.blocked || decide(p->s)!=EnableInput) && declineStartupPrompt(app)){
+            --promptsLeft;declined=YES;
+        }else if(declined && p && decide(p->s)==NeedSetup &&
+                 [label(p.setup) isEqual:@"Setup"] && press(p.setup)){
+            declined=NO;
+        }
+        BOOL direct=p && p->s.switches==1 && p->s.value==1;
+        if(direct){
+            // A user-enabled external session is not ours to toggle.
+            [t invalidate];a->recovery=nil;a.item.button.title=@"Win ?";
+            [a note:@"BT Remote 已单独开启，请先按 ⌃⌥ 返回"];return;
+        }
+        BOOL valid=p && decide(p->s)==EnableInput && !hasDirectTap(app.processIdentifier);
+        if(reconnectReady(&a->recheck,now,valid,buttonHeld())){
+            [t invalidate];a->recovery=nil;
+            a.item.button.title=@"⇄";
+            [a note:@"Windows 已恢复，请按 ⌃⌥ 重新切换"];
+            status(@"Windows 已恢复，等待手动切换");
+        }
+    }];
+}
 - (void)abortCapture:(NSRunningApplication*)app reason:(NSString*)reason {
     pending=YES;
     [self.clipboard cancel];
@@ -417,7 +476,7 @@ static NSString *rateName(NSInteger hz) {
 - (void)watchCapture:(NSRunningApplication*)app page:(Screen*)initial {
     self->chord=(Chord){0};
     self.item.button.title=@"Win";
-    [self.clipboard enterWindows];
+
     __block id toggle=initial.toggle;
     __block unsigned cycle=0;
     __block BOOL peerOK=YES;
@@ -428,18 +487,22 @@ static NSString *rateName(NSInteger hz) {
         if(!button || !press(button))
             AXUIElementSetAttributeValue((__bridge AXUIElementRef)initial.window,kAXMinimizedAttribute,kCFBooleanTrue);
     }
-    NSInteger hz=selectedHz();
+    sessionBase=selectedHz();
+    audioRoute=automaticAudio() && bluetoothOutput(true);
+    voiceRoute=automaticAudio() && bluetoothMicRunning(false);
+    voiceUntil=voiceRoute?NSProcessInfo.processInfo.systemUptime+2:0;
+    NSInteger hz=voiceHz(sessionBase,automaticAudio(),audioRoute,voiceRoute);
     BOOL paced=hz && beginMoves(&motion,quietSession,app.processIdentifier,hz);
+    if(hz && !paced){
+        [self abortCapture:app reason:@"鼠标限频未启动，已停止转发，请检查辅助功能授权"];return;
+    }
+    [self.clipboard enterWindows];
     const NSPoint anchor=[NSEvent mouseLocation];
     __weak Agent *weak=self;
     self.watch=[NSTimer scheduledTimerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer){
         Agent *a=weak;
         if(!a){[timer invalidate];return;}
         if(app.terminated){[a returnToMac:app];return;}
-        if(paced && a->motion.tap && (!a->motion.active || !CGEventTapIsEnabled(a->motion.tap))){
-            endMoves(&a->motion);
-            if(boolean(toggle)==1){[a note:@"Win · 合并已暂停，当前原速"];status(@"Win · 合并已暂停，当前原速");}
-        }
         int on=boolean(toggle);
         if(on!=0 && (on<0 || (++cycle%4)==0)){
             Screen *p=scan(app);
@@ -453,18 +516,56 @@ static NSString *rateName(NSInteger hz) {
         BOOL moved=fabs(pos.x-anchor.x)>1 || fabs(pos.y-anchor.y)>1;
         switch(guardPlan(on,[a ownsFocus:app],moved,peerOK)){
             case Active:
+                // Recheck on the existing watchdog if a route notification was lost.
+                if(paced && (!a->motion.active || !a->motion.tap || !CGEventTapIsEnabled(a->motion.tap))){
+                    [a abortCapture:app reason:@"鼠标限频中断，已停止转发"];return;
+                }
+                if(cycle && cycle%4==0)[a outputChanged];
                 if(recoverKeys)refreshIfNeeded(&refresh,app.processIdentifier);
                 break;
-            case Released:if(!peerOK)[a.clipboard cancel];[a returnToMac:app];break;
+            case Released:
+                if(!peerOK){
+                    [a.clipboard cancel];[a stopWatching];[a restoreFocus:app];
+                    [a awaitPeer:app];[a finish:@"等待 Windows 恢复连接" issue:YES];
+                }else [a returnToMac:app];
+                break;
             case ReleaseForPointer:[a abortCapture:app reason:@"Mac 指针未锁定，已停止转发"];break;
             case ReleaseForFocus:[a abortCapture:app reason:@"前台应用已变化，已停止转发"];break;
-            case ReleaseForPeer:[a abortCapture:app reason:@"已选设备变化，已停止转发"];break;
-            case VerifyState:[a abortCapture:app reason:@"已停止转发，请检查 BT Remote"];break;
+            case ReleaseForPeer:
+                [a abortCapture:app reason:@"已选设备变化，已停止转发"];
+                [a awaitPeer:app];break;
+            case VerifyState:
+                [a abortCapture:app reason:@"已停止转发，请检查 BT Remote"];
+                [a awaitPeer:app];break;
         }
     }];
     NSString *mode=quietSession?@"无窗口":@"兼容模式";
     NSString *rate=paced?[rateName(hz) stringByAppendingString:@" 合并已启用"]:hz?@"合并未生效，当前原速":@"不限频";
+    if(paced && hz!=sessionBase)rate=[@"蓝牙音频优先 · " stringByAppendingString:rate];
     [self finish:[NSString stringWithFormat:@"Win · %@ · %@",mode,rate] issue:NO];
+}
+// 响应默认输出变化，转发时用已有计时器低频复核，不在高频鼠标回调中访问 Core Audio。
+- (void)outputChanged {
+    if(!self.watch || !motion.active || !automaticAudio())return;
+    BOOL current=bluetoothOutput(audioRoute);
+    double now=NSProcessInfo.processInfo.systemUptime;
+    if(bluetoothMicRunning(voiceRoute))voiceUntil=now+2;
+    BOOL voice=now<voiceUntil;
+    if(current==audioRoute && voice==voiceRoute)return;
+    voiceRoute=voice;
+    audioRoute=current;
+    NSInteger hz=voiceHz(sessionBase,YES,current,voice);
+    if(motion.m.period==motionPeriod(hz))return;
+    changeMoveRate(&motion,hz);
+    NSString *message=[NSString stringWithFormat:@"Win · %@%@ 合并已启用",
+        hz==sessionBase?@"":@"蓝牙音频优先 · ",rateName(hz)];
+    [self note:message];status(message);
+}
+- (void)toggleAudio:(NSMenuItem *)item {
+    if(self.watch || pending)return;
+    BOOL disable=automaticAudio();
+    [NSUserDefaults.standardUserDefaults setBool:disable forKey:disableAudioKey];
+    item.state=disable?NSControlStateValueOff:NSControlStateValueOn;
 }
 - (void)applicationDidResignActive:(NSNotification*)n {
     if(quietSession && locked){
@@ -485,6 +586,15 @@ static NSString *rateName(NSInteger hz) {
         // BT Remote owns its existing BLE event tap. A windowless accessory
         // in the foreground can keep the Mac cursor stationary without
         // activating BT Remote or injecting any mouse or key events.
+        // BT Remote inserts its own tap at the head. Install ours after it,
+        // so the initial mouse stream cannot bypass coalescing.
+        if(selectedHz() && !hasDirectTap(app.processIdentifier)){
+            if(!tries){[self abortCapture:app reason:@"未确认 BT Remote 输入状态，已停止转发"];return;}
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                [self verifyOn:app tries:tries-1];
+            });
+            return;
+        }
         if(quietSession){
             if(CGAssociateMouseAndMouseCursorPosition(false)!=kCGErrorSuccess){
                 [self abortCapture:app reason:@"无法锁定指针，请关闭无窗口切换"];return;
@@ -545,17 +655,21 @@ static NSString *rateName(NSInteger hz) {
     if(!page || decide(page->s)!=EnableInput){
         [self finish:describe(page) issue:!page||decide(page->s)!=LeaveAlone];return;
     }
-    BOOL idle=counter()==serial && !([NSEvent modifierFlags] & (NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift|NSEventModifierFlagCommand));
+    BOOL idle=counter()==serial && !buttonHeld() && !([NSEvent modifierFlags] & (NSEventModifierFlagControl|NSEventModifierFlagOption|NSEventModifierFlagShift|NSEventModifierFlagCommand));
     if(!mayEnable([self ownsFocus:app],stable,decide(page->s)==EnableInput,boolean(page.toggle)==0,idle) || !press(page.toggle)){
         [self finish:@"未能安全开启，已取消切换" issue:YES];return;
     }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,55*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-        [self verifyOn:app tries:4];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,12*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        [self verifyOn:app tries:6];
     });
 }
 // 一次完整的快捷键只发起一次切换。先确认接收端，再把焦点从当前应用转走。
 - (void)trigger:(uint32_t)serial {
     if(self.watch || self.clipboard.configuring)return;
+    if(recovery || buttonHeld()){
+        [self note:recovery?@"正在核对 Windows 连接，等 ⇄ 后再切换":@"请先松开鼠标按键再切换"];
+        return;
+    }
     if([self.item.button.title isEqual:@"Win ?"] && !scan(remote()) && declineStartupPrompt(remote())){
         ++prompts;startupBudget=6;setupRetries=0;startedAt=NSProcessInfo.processInfo.systemUptime;
         [self note:@"已拒绝自动转发，正在核对 Windows"];
@@ -653,11 +767,22 @@ static NSString *rateName(NSInteger hz) {
     quiet.target=self;
     quiet.state=[NSUserDefaults.standardUserDefaults boolForKey:@"ShowRemoteWindow"]?NSControlStateValueOff:NSControlStateValueOn;
     [self addRates:menu];
+    NSMenuItem *audio=[menu addItemWithTitle:@"蓝牙音频优先" action:@selector(toggleAudio:) keyEquivalent:@""];
+    audio.target=self;
+    audio.state=automaticAudio()?NSControlStateValueOn:NSControlStateValueOff;
+    audio.toolTip=@"Mac 使用蓝牙音频输出时，减慢图片传输，Windows 鼠标播放时 63 Hz、蓝牙开麦时 40 Hz（不限频档除外）。手选 63 Hz 也会减慢图片。";
+    __weak Agent *routeAgent=self;
+    outputListener=^(UInt32 count,const AudioObjectPropertyAddress *changes){ [routeAgent outputChanged]; };
+    if(AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject,&outputRouteProperty,dispatch_get_main_queue(),outputListener)!=noErr)
+        outputListener=nil; // 保留进入时检查和定时复核。
     NSMenuItem *refresh=[menu addItemWithTitle:@"松键后补发键盘状态" action:@selector(toggleKeyRefresh:) keyEquivalent:@""];
     refresh.target=self;
     refresh.state=[NSUserDefaults.standardUserDefaults boolForKey:@"DisableKeyRefresh"]?NSControlStateValueOff:NSControlStateValueOn;
     refresh.toolTip=@"缓解蓝牙繁忙时的连续输入。仅在转发时尝试，下一次切换生效。";
-    self.clipboard=[ClipboardBridge new];[self.clipboard attach:menu status:self.item];
+    self.clipboard=[ClipboardBridge new];
+    self.clipboard.audioPriority=^BOOL{ return automaticAudio(); };
+    self.clipboard.forceSlowPictures=^BOOL{ return selectedHz()==63; };
+    [self.clipboard attach:menu status:self.item];
     [menu addItem:NSMenuItem.separatorItem];
     [menu addItemWithTitle:@"检查鼠标合并权限" action:@selector(requestMotion:) keyEquivalent:@""].target=self;
     [menu addItemWithTitle:@"检查连接（不切换）" action:@selector(check:) keyEquivalent:@""].target=self;
@@ -684,6 +809,8 @@ static NSString *rateName(NSInteger hz) {
     return NO;
 }
 - (void)applicationWillTerminate:(NSNotification*)n {
+    [recovery invalidate];recovery=nil;
+    if(outputListener)AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject,&outputRouteProperty,dispatch_get_main_queue(),outputListener);
     [self.clipboard stopLink];[self.clipboard cancel];
     BOOL wasActive=self.watch!=nil;
     [self stopWatching];

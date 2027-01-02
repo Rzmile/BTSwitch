@@ -1,5 +1,9 @@
 # BTSwitch
 
+Mac 1.11.3 uses the Windows 1.11.2 receiver. With audio priority on, an active default Bluetooth microphone sets a 25 ms movement and drag interval. Unlimited mode opts out. On disconnect, release the mouse buttons and wait for ⇄ before pressing ⌃⌥ again. This cannot prevent all radio dropouts.
+
+The 1.11.2 test build needs both peers updated for two-way image pacing. With audio priority enabled, a Bluetooth default Mac output or manual 63 Hz limits image uploads and downloads to about 20 KiB/s. Changes to the default output apply during transfer. Older Windows receivers still send at their original speed. At 63 Hz, extreme flicks may travel less to fit one report. Audio dropouts remain possible. Download links below refer to the stable 1.11.0 release.
+
 [中文](README.md) · [Previous releases](https://github.com/Rzmile/BTSwitch/releases) · [Report an issue](https://github.com/Rzmile/BTSwitch/issues)
 
 Use a Mac keyboard, mouse or trackpad with a nearby Windows PC. Press and release **Control + Option** to switch to Windows. Repeat to return to the Mac. Each computer can stay on its own Wi-Fi network.
@@ -38,7 +42,8 @@ On one pair of computers, the Mac received the exact text copied on Windows and 
 ## Daily use
 
 - Use **⌃⌥** for normal switching. **键鼠开关** starts both apps or quits both if they are running. Return to the Mac before quitting. A full shutdown disconnects Bluetooth and can require pairing again.
-- On the Mac, choose **⇄ → Windows 鼠标频率**. Options are 125, 167 (default), 200, 250 Hz and unlimited. Changes take effect next time you switch to Windows. The default groups relative motion over approximately 6 ms. It leaves local mouse settings and the Bluetooth connection interval unchanged. Actual delivery rates vary. Try 125 Hz if the pointer trails behind.
+- Source builds enable **蓝牙音频优先** by default. While a Bluetooth device is the default Mac output, Windows pointer movement is grouped over 16 ms (about 63 Hz). Other output routes restore the saved setting. Unlimited mode opts out. Only the transport types and microphone running state are checked. No audio is captured. For headphones connected to Windows or app-specific audio routing, try 63 Hz manually.
+- On the Mac, choose **⇄ → Windows 鼠标频率**. Options are 63, 125, 167 (default), 200, 250 Hz and unlimited. Changes take effect next time you switch to Windows. The default groups relative motion over approximately 6 ms. It leaves local mouse settings and the Bluetooth connection interval unchanged. Actual delivery rates vary. Try 125 Hz if the pointer trails behind.
 - **松键后补发键盘状态** is enabled by default. During Windows control, the existing 150 ms check detects releases from aggregate counts and modifier state. It requests up to two fresh keyboard reports from BT Remote without reading key codes or forcing held keys up. This can help when the last report is dropped. It requires permission to post events and cannot fix a lost connection or a release missed by BT Remote itself. Change it in the ⇄ menu before switching.
 - The helpers make no network requests and do not log typed text or pointer movements. They store preferences and a diagnostic status locally. Receiving devices and BT Remote are separate trust boundaries.
 

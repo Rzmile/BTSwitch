@@ -13,7 +13,7 @@ static NSPasteboard *simBoard;
 }
 @end
 static void waitDone(Sim *b) {
-    NSDate *stop=[NSDate dateWithTimeIntervalSinceNow:20];
+    NSDate *stop=[NSDate dateWithTimeIntervalSinceNow:45];
     while ((b.preparing || b.worker || b.link.reply || b.waitForLink) && stop.timeIntervalSinceNow>0)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.002]];
     assert(!b.preparing && !b.worker && !b.link.reply && !b.waitForLink);
@@ -135,6 +135,8 @@ static void images(NSString *key){
     Sim *client=[Sim new];
     client.link=[TextLink new];
     client.previous=simBoard.changeCount;
+    client.audioPriority=^BOOL{ return YES; };
+    client.forceSlowPictures=^BOOL{ return YES; };
     client.pair=@{@"Address":@"image",@"Port":@27,@"Key":key};
     [client connectKnown];waitDone(client);
     assert(client.link.ready&&client.link.supportsImages);
@@ -162,6 +164,7 @@ static void images(NSString *key){
             continue;
         }
         assert([client.last isEqual:@"✓"]);
+        assert(client.toWindowsMS>7500 && client.toMacMS>7500);
         NSData *got=[simBoard dataForType:NSPasteboardTypePNG];
         assert(got.length>150000&&!pictureType(simBoard));
         NSBitmapImageRep *a=[NSBitmapImageRep imageRepWithData:sample],*b=[NSBitmapImageRep imageRepWithData:got];

@@ -100,6 +100,8 @@ static NSDictionary *loadPair(void){
 @property NSUInteger epoch,retries,searchAttempts;
 @property NSTimeInterval writeTestDeadline,probeDeadline;
 @property BOOL preparing;
+@property(copy) BOOL (^audioPriority)(void);
+@property(copy) BOOL (^forceSlowPictures)(void);
 @property(strong) NSMenuItem *probeItem;
 @property(strong) TextLink *link;
 @property(strong) NSMenuItem *autoItem;
@@ -318,7 +320,13 @@ static NSDictionary *loadPair(void){
     NSMutableDictionary *body=q.mutableCopy;
     [body removeObjectsForKeys:@[@"Key",@"Port",@"Address"]];
     if(q[@"Image"]&&!self.link.supportsImages){done(@{@"Error":@"请先更新 Windows 接收端"});return;}
-    if(self.link.supportsImages&&(q[@"Image"]||[q[@"Op"] isEqual:@"return"]))body[@"Images"]=@YES;
+    if(self.link.supportsImages&&(q[@"Image"]||[q[@"Op"] isEqual:@"return"])){
+        body[@"Images"]=@YES;
+        if(self.audioPriority && self.audioPriority()){
+            body[@"AudioPriority"]=@YES;
+            if(self.forceSlowPictures && self.forceSlowPictures())body[@"ForceSlow"]=@YES;
+        }
+    }
     [self.link send:body done:^(NSDictionary *reply){
         if([reply[@"Error"] length]){
             [self health:@"同步失败"];[self retryLink];

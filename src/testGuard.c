@@ -9,6 +9,16 @@ int main(void){
     assert(sessionFocus(false,true,false,true));
     assert(!sessionFocus(false,true,true,false));
     for(unsigned i=0;i<32;i++)assert(mayEnable(i&1,i&2,i&4,i&8,i&16)==(i==31));
+    Recheck r={0};
+    assert(!reconnectReady(&r,0,true,false));
+    assert(!reconnectReady(&r,.75,true,false));
+    assert(!reconnectReady(&r,1,true,true)); // mouse still down
+    assert(!reconnectReady(&r,2,true,false));
+    assert(!reconnectReady(&r,3,false,false)); // another disconnect
+    assert(!reconnectReady(&r,4,true,false));
+    assert(!reconnectReady(&r,4.5,true,false));
+    assert(!reconnectReady(&r,4.9,true,false));
+    assert(reconnectReady(&r,5,true,false));
     assert(guardPlan(1,true,false,true)==Active);
     assert(guardPlan(1,false,false,true)==ReleaseForFocus);
     assert(guardPlan(1,true,true,true)==ReleaseForPointer);

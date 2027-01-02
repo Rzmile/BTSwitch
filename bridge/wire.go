@@ -80,15 +80,19 @@ const protocol = "btswitch-text/1"
 
 type message struct {
 	Op, Session string
+	Flow        bool `json:",omitempty"` // optional paced transfers with receiver credits for image replies
 	Keep        bool `json:",omitempty"`
 	Size        int
 	Picture     int  `json:",omitempty"`
 	Images      bool `json:",omitempty"`
 }
 type request struct {
-	Image                           []byte     `json:"-"`
-	ImageSize                       int        `json:",omitempty"`
-	Images                          bool       `json:",omitempty"`
+	Image                           []byte `json:"-"`
+	ImageSize                       int    `json:",omitempty"`
+	Images                          bool   `json:",omitempty"`
+	AudioPriority                   bool   `json:",omitempty"`
+	ForceSlow                       bool   `json:",omitempty"`
+	quiet                           func() bool
 	Tick                            progressFn `json:"-"`
 	Address, Key, Op, Session, Text string
 	Live, Enroll                    bool
@@ -254,7 +258,7 @@ func (s *serverState) packet(c net.Conn, cb clipboard, atConnect uint32, m messa
 				return fail("image-invalid", e)
 			}
 			if len(pic) > 0 {
-				return true, sendBackPicture(c, board, pic)
+				return true, sendBackPicture(c, board, pic, m.Flow)
 			}
 		}
 		text, err := cb.read(base)
@@ -300,7 +304,8 @@ func exchange(c net.Conn, q request) (result, error) {
 	if err := validateText(q.Text); err != nil {
 		return res, err
 	}
-	if err := writeMessage(c, message{Op: "text-" + q.Op, Session: q.Session, Size: len(q.Text), Images: q.Images && q.Op == "return"}); err != nil {
+	flow := q.Images && q.Op == "return" && q.quiet != nil
+	if err := writeMessage(c, message{Op: "text-" + q.Op, Session: q.Session, Size: len(q.Text), Images: q.Images && q.Op == "return", Flow: flow}); err != nil {
 		return res, err
 	}
 	expect := func(op string) (int, error) {
@@ -309,6 +314,10 @@ func exchange(c net.Conn, q request) (result, error) {
 			return 0, e
 		}
 		if op == "text-data" && q.Images && m.Op == "image-data" && m.Picture > 0 && m.Session == "" {
+			if m.Flow && !flow {
+				return 0, errProtocol
+			}
+			flow = m.Flow
 			return -m.Picture, nil
 		}
 		if m.Op == op && m.Session == "" && (op == "text-data" || m.Size == 0) {
@@ -344,7 +353,7 @@ func exchange(c net.Conn, q request) (result, error) {
 			return res, e
 		}
 		if n < 0 {
-			return receiveBack(c, -n, q.Tick)
+			return receiveBack(c, -n, q.Tick, flow, q.quiet)
 		}
 		if res.Text, e = readText(c, n); e != nil {
 			return result{}, e
@@ -410,7 +419,9 @@ func (s *serverState) serve(c net.Conn, cb clipboard, before uint32, report func
 			live = true
 			continue
 		}
-		if m.Picture > 0 || m.Images {
+		if m.Op == "image-probe" {
+			timeout.Reset(probeTimeout)
+		} else if m.Picture > 0 || m.Images {
 			timeout.Reset(pictureTimeout)
 		}
 		sent, err := s.packet(c, cb, before, m)
