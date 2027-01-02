@@ -61,6 +61,14 @@ static void armMove(WinMotion *f,uint64_t now){
     CFRunLoopTimerSetNextFireDate(f->timer,CFAbsoluteTimeGetCurrent()+delay);
     f->armed=YES;
 }
+static void changeMoveRate(WinMotion *f,long hz){
+    if(!f->active || !hz || f->m.period==motionPeriod(hz))return;
+    retimeMotion(&f->m,hz);
+    if(f->timer && hasDelta(f->m)){
+        f->armed=NO;
+        armMove(f,moveNow());
+    }
+}
 static void moveTail(CFRunLoopTimerRef timer,void *ctx){
     WinMotion *f=ctx;f->armed=NO;
     if(!hasDelta(f->m))return;
@@ -82,7 +90,12 @@ static CGEventRef moveCallback(CGEventTapProxy proxy,CGEventType type,CGEventRef
     if(type!=kCGEventMouseMoved && type!=kCGEventLeftMouseDragged &&
        type!=kCGEventRightMouseDragged && type!=kCGEventOtherMouseDragged){
         // Keep click and wheel boundaries in order, always pass them intact.
-        flushMove(f,proxy);return e;
+        flushMove(f,proxy);
+        // Give a button transition priority over the first new drag sample.
+        // Never combine buttons, delay the release or replay an interrupted drag.
+        if(f->active && type!=kCGEventScrollWheel && f->m.period>=motionPeriod(63))
+            f->m.due=moveNow()+f->m.period;
+        return e;
     }
     int x=inReport((int)CGEventGetIntegerValueField(e,kCGMouseEventDeltaX));
     int y=inReport((int)CGEventGetIntegerValueField(e,kCGMouseEventDeltaY));

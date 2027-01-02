@@ -2,7 +2,8 @@ package main
 
 /*
 #cgo CFLAGS: -fblocks -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Foundation -framework IOBluetooth -framework CoreBluetooth -framework CoreFoundation
+#cgo LDFLAGS: -framework Foundation -framework IOBluetooth -framework CoreBluetooth -framework CoreFoundation -framework CoreAudio
+#include "../src/AudioRoute.h"
 #include <stdlib.h>
 int btOpen(char*, int);
 int btSend(void*, int);
@@ -89,6 +90,25 @@ func liveLoop(conn net.Conn, input *bufio.Reader, ready result) (result, error) 
 			timeout := 14 * time.Second
 			if q.Images {
 				timeout = pictureTimeout
+				if q.Op == "probe" {
+					timeout = probeTimeout
+				}
+				if q.AudioPriority {
+					// Sample only while a picture is moving. Keep the last valid
+					// route during device transitions, preferring audio on error.
+					slow := true
+					var check time.Time
+					q.quiet = func() bool {
+						if q.ForceSlow {
+							return true
+						}
+						if time.Now().After(check) {
+							slow = bool(C.bluetoothOutput(C.bool(slow)))
+							check = time.Now().Add(120 * time.Millisecond)
+						}
+						return slow
+					}
+				}
 				q.Tick = func(n, total int, sending bool) {
 					_ = out.Encode(map[string]any{"Progress": n * 100 / total, "Sending": sending})
 				}

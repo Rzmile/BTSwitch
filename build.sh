@@ -31,13 +31,13 @@ trap cleanup_build EXIT
 trap 'exit 1' HUP INT TERM
 out="$stage/new"
 mkdir "$out"
-common=(-Wall -Werror -Wno-deprecated-declarations -fobjc-arc -fblocks -mmacosx-version-min=13.0 -framework ImageIO -framework Cocoa -framework ApplicationServices -framework IOBluetooth -framework Security)
+common=(-Wall -Werror -Wno-deprecated-declarations -fobjc-arc -fblocks -mmacosx-version-min=13.0 -framework ImageIO -framework Cocoa -framework CoreAudio -framework ApplicationServices -framework IOBluetooth -framework Security)
 # 测试使用本机架构。菜单测试运行在独立的可执行文件中，不会打开 BT Remote。
 for name in test testChord testGuard testMotion; do
     clang -Wall -Werror "src/$name.c" -o "$stage/$name"
     "$stage/$name"
 done
-for name in testWin testMenu testClipboard; do
+for name in testWin testMenu testAudio testClipboard; do
     clang "${common[@]}" "src/$name.m" -o "$stage/$name"
     "$stage/$name"
 done

@@ -59,12 +59,32 @@ int main(void){
     assert(f.active && f.m.due);
     f.armed=YES;f.m.due=UINT64_MAX;
     assert(!moveCallback(NULL,kCGEventMouseMoved,e,&f));
+    f.m.due=1000000000ULL+motionPeriod(167);
+    changeMoveRate(&f,63);
+    assert(f.active && f.m.due==1016000000ULL && f.m.x==4 && f.m.y==-3);
+    changeMoveRate(&f,167);
+    assert(f.active && f.m.due==1006000000ULL && f.m.x==4 && f.m.y==-3);
     f.m.due=0;
     assert(moveCallback(NULL,kCGEventMouseMoved,e,&f)==e);
     assert(CGEventGetIntegerValueField(e,kCGMouseEventDeltaX)==8);
     assert(CGEventGetIntegerValueField(e,kCGMouseEventDeltaY)==-6);
     assert(moveCallback(NULL,kCGEventScrollWheel,e,&f)==e);
     assert(moveCallback(NULL,kCGEventLeftMouseDown,e,&f)==e);
+    // Exercise real drag event types without publishing events to the system.
+    f.m=(Motion){.period=motionPeriod(40),.due=UINT64_MAX};
+    assert(moveCallback(NULL,kCGEventLeftMouseDown,e,&f)==e);
+    f.m.due=UINT64_MAX;
+    for(int i=0;i<25;i++){
+        putDelta(e,(Delta){9,-3});
+        assert(moveCallback(NULL,kCGEventLeftMouseDragged,e,&f)==NULL);
+    }
+    f.m.due=0;
+    assert(moveCallback(NULL,kCGEventLeftMouseDragged,e,&f)==e);
+    assert(CGEventGetIntegerValueField(e,kCGMouseEventDeltaX)==127);
+    assert(CGEventGetIntegerValueField(e,kCGMouseEventDeltaY)==-42);
+    assert(moveCallback(NULL,kCGEventLeftMouseUp,e,&f)==e);
+    assert(!hasDelta(f.m));
+    puts("PASS 40 Hz left down, 26 drag samples, left up (offline)");
     CGEventSetFlags(e,kCGEventFlagMaskAlternate|kCGEventFlagMaskControl);
     assert(moveCallback(NULL,kCGEventFlagsChanged,e,&f)==e);
     assert(!f.active && !hasDelta(f.m));endMoves(&f);CFRelease(e);

@@ -22,3 +22,13 @@ static inline bool sessionFocus(bool quiet,bool live,bool helperActive,bool remo
 static inline bool shouldFallback(bool quiet,bool front,int remaining,bool idle,bool live) {
     return quiet && !front && remaining==17 && idle && live;
 }
+
+// A reconnect never restarts Direct Input. Require several successful
+// observations of the same safe state, then wait for a new shortcut.
+typedef struct { double until,first; unsigned seen; } Recheck;
+static inline bool reconnectReady(Recheck *r,double now,bool verified,bool held){
+    if(!verified || held){ r->first=0;r->seen=0;return false; }
+    if(!r->seen)r->first=now;
+    r->seen++;
+    return r->seen>=3 && now-r->first>=1.0;
+}
